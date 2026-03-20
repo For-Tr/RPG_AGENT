@@ -1,0 +1,71 @@
+{
+  "meta": {
+    "title": "末日前夕·熊大救世",
+    "author": "AI Generated",
+    "description": "末世存活三年后重生，带着记忆回到末日前一天，用《熊大快跑》的道具对抗丧尸潮",
+    "startScene": "bedroom_awakening",
+    "bgm": "tense_ambient"
+  },
+  "characters": {
+    "protagonist": {
+      "name": "陈默",
+      "sprite": "protagonist",
+      "color": "#7ecfff",
+      "description": "末世幸存者，重生回到末日前一天"
+    },
+    "xiao_ya": {
+      "name": "小雅",
+      "sprite": "xiao_ya",
+      "color": "#f9a8d4",
+      "description": "陈默的邻居好友，穿着白色连衣裙"
+    },
+    "merchant": {
+      "name": "神秘店主",
+      "sprite": "merchant",
+      "color": "#fcd34d",
+      "description": "桌游店里神秘的老板，似乎知道更多秘密"
+    }
+  },
+  "scenes": {
+    "bedroom_awakening": {
+      "background": "bedroom_morning",
+      "bgm": "tense_ambient"
+    },
+    "game_store": {
+      "background": "game_store_interior",
+      "bgm": "urgent_beat"
+    },
+    "city_street_doom": {
+      "background": "city_apocalypse",
+      "bgm": "chaos_orchestra"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bedroom_morning":    "https://images.unsplash.com/photo-1631049307264-da0ec9d70304?w=1280&q=80",
+      "game_store_interior":"https://images.unsplash.com/photo-1556438064-2d7646166914?w=1280&q=80",
+      "city_apocalypse":    "https://images.unsplash.com/photo-1610296669228-602fa827fc1f?w=1280&q=80"
+    },
+    "sprites": {
+      "protagonist": {
+        "normal":     "assets/sprites/protagonist_normal.png",
+        "panic":      "assets/sprites/protagonist_panic.png",
+        "determined": "assets/sprites/protagonist_determined.png"
+      },
+      "xiao_ya": {
+        "normal":   "assets/sprites/xiao_ya_normal.png",
+        "confused": "assets/sprites/xiao_ya_confused.png",
+        "scared":   "assets/sprites/xiao_ya_scared.png"
+      },
+      "merchant": {
+        "smile":  "assets/sprites/merchant_smile.png",
+        "normal": "assets/sprites/merchant_normal.png"
+      }
+    },
+    "audio": {
+      "tense_ambient":  "assets/audio/tense_ambient.ogg",
+      "urgent_beat":    "assets/audio/urgent_beat.ogg",
+      "chaos_orchestra":"assets/audio/chaos_orchestra.ogg"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "ai-visual-novel",
+  "version": "0.1.0",
+  "description": "AI-driven visual novel engine powered by Ink scripting",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "compile-ink": "node scripts/compile-ink.js",
+    "server": "node src/server.js",
+    "start": "npm run compile-ink && npm run dev"
+  },
+  "dependencies": {
+    "inkjs": "^2.3.0",
+    "openai": "^4.28.0",
+    "js-yaml": "^4.1.0"
+  },
+  "devDependencies": {
+    "vite": "^5.1.0"
+  }
+}

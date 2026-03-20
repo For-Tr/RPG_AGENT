@@ -1,0 +1,81 @@
+{
+  "meta": {
+    "title": "鳌太线·生死抉择",
+    "author": "AI Generated",
+    "description": "秦岭鳌太穿越，海拔3000米的极端天气下，你作为领队必须在每一个关键时刻做出正确决策，带着同伴走出死亡禁区",
+    "startScene": "base_camp",
+    "bgm": "ambient_wind"
+  },
+  "characters": {
+    "protagonist": {
+      "name": "领队",
+      "sprite": "protagonist",
+      "color": "#7ecfff",
+      "description": "经验丰富的户外领队，此次穿越鳌太线的决策者"
+    },
+    "laowu": {
+      "name": "老吴",
+      "sprite": "laowu",
+      "color": "#a3e635",
+      "description": "老练的山友，言语不多但经验丰富，对天气变化敏感"
+    },
+    "xiaojie": {
+      "name": "阿杰",
+      "sprite": "xiaojie",
+      "color": "#fb923c",
+      "description": "年轻气盛的队员，体力好但容易冲动，关键时刻会动摇"
+    }
+  },
+  "scenes": {
+    "base_camp": {
+      "background": "mountain_base_camp",
+      "bgm": "ambient_wind"
+    },
+    "mountain_trail": {
+      "background": "snowy_mountain_trail",
+      "bgm": "ambient_wind"
+    },
+    "cliff_edge": {
+      "background": "blizzard_cliff",
+      "bgm": "storm_intensity"
+    },
+    "cave_shelter": {
+      "background": "mountain_cave",
+      "bgm": "cave_drip"
+    },
+    "helicopter_view": {
+      "background": "rescue_helicopter",
+      "bgm": "rescue_theme"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "mountain_base_camp":   "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1280&q=80",
+      "snowy_mountain_trail": "https://images.unsplash.com/photo-1551632811-561732d1e306?w=1280&q=80",
+      "blizzard_cliff":       "https://images.unsplash.com/photo-1578662996442-48f60103fc96?w=1280&q=80",
+      "mountain_cave":        "https://images.unsplash.com/photo-1520637836862-4d197d17c93a?w=1280&q=80",
+      "rescue_helicopter":    "https://images.unsplash.com/photo-1540962351504-03099e0a754b?w=1280&q=80"
+    },
+    "sprites": {
+      "protagonist": {
+        "normal": "assets/sprites/protagonist_normal.png",
+        "determined": "assets/sprites/protagonist_determined.png",
+        "panic": "assets/sprites/protagonist_panic.png"
+      },
+      "laowu": {
+        "serious": "assets/sprites/laowu_serious.png",
+        "normal": "assets/sprites/laowu_normal.png"
+      },
+      "xiaojie": {
+        "normal": "assets/sprites/xiaojie_normal.png",
+        "panicked": "assets/sprites/xiaojie_panicked.png"
+      }
+    },
+    "audio": {
+      "ambient_wind":   "assets/audio/ambient_wind.ogg",
+      "storm_intensity":"assets/audio/storm_intensity.ogg",
+      "cave_drip":      "assets/audio/cave_drip.ogg",
+      "rescue_theme":   "assets/audio/rescue_theme.ogg"
+    }
+  }
+}

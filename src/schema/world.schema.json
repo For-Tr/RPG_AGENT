@@ -1,0 +1,79 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "VisualNovelWorld",
+  "description": "AI 生成的视觉小说世界配置",
+  "type": "object",
+  "required": ["meta", "characters", "scenes", "story"],
+  "properties": {
+    "meta": {
+      "type": "object",
+      "required": ["title", "author", "startScene"],
+      "properties": {
+        "title":      { "type": "string" },
+        "author":     { "type": "string" },
+        "description":{ "type": "string" },
+        "startScene": { "type": "string" },
+        "bgm":        { "type": "string", "description": "默认背景音乐 key" }
+      }
+    },
+    "characters": {
+      "type": "object",
+      "description": "key 为角色 id",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "sprite"],
+        "properties": {
+          "name":        { "type": "string" },
+          "sprite":      { "type": "string", "description": "立绘资源 key" },
+          "color":       { "type": "string", "description": "名字颜色 hex" },
+          "description": { "type": "string" }
+        }
+      }
+    },
+    "scenes": {
+      "type": "object",
+      "description": "key 为场景 id，对应 Ink knot 名",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["background"],
+        "properties": {
+          "background": { "type": "string", "description": "背景图资源 key" },
+          "bgm":        { "type": "string" },
+          "ambience":   { "type": "string", "description": "环境音效 key" }
+        }
+      }
+    },
+    "story": {
+      "type": "object",
+      "required": ["inkScript"],
+      "properties": {
+        "inkScript": {
+          "type": "string",
+          "description": "完整的 Ink 剧情脚本内容"
+        }
+      }
+    },
+    "assets": {
+      "type": "object",
+      "description": "资源映射表",
+      "properties": {
+        "backgrounds": {
+          "type": "object",
+          "additionalProperties": { "type": "string", "description": "图片URL或路径" }
+        },
+        "sprites": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "description": "key 为表情 id",
+            "additionalProperties": { "type": "string" }
+          }
+        },
+        "audio": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    }
+  }
+}

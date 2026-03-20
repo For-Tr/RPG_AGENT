@@ -1,0 +1,112 @@
+/**
+ * InkEngine.js
+ * 封装 inkjs，负责剧情逻辑解析
+ * 将 Ink 标签解析为引擎可理解的指令
+ */
+
+import { Story } from 'inkjs'
+
+function parseTag(tag) {
+  const trimmed = tag.trim()
+  const colonIdx = trimmed.indexOf(':')
+  if (colonIdx === -1) return null
+
+  const type = trimmed.slice(0, colonIdx).trim().toLowerCase()
+  const value = trimmed.slice(colonIdx + 1).trim()
+
+  switch (type) {
+    case 'scene':
+      return { type: 'scene', sceneId: value }
+    case 'character':
+      if (value === 'none') return { type: 'character', clear: true }
+      const parts = value.split(/\s+/)
+      return {
+        type: 'character',
+        charId: parts[0] || null,
+        expression: parts[1] || 'normal',
+        position: parts[2] || 'center',
+        clear: false
+      }
+    case 'bgm':
+      return { type: 'bgm', key: value }
+    case 'sfx':
+      return { type: 'sfx', key: value }
+    case 'effect':
+      return { type: 'effect', name: value }
+    default:
+      return { type: 'unknown', raw: tag }
+  }
+}
+
+export class InkEngine {
+  constructor(inkJson) {
+    this._story = new Story(inkJson)
+  }
+
+  get canContinue() {
+    return this._story.canContinue
+  }
+
+  get choices() {
+    return this._story.currentChoices.map((c, i) => ({
+      index: i,
+      text: c.text.trim()
+    }))
+  }
+
+  next() {
+    if (!this._story.canContinue && this._story.currentChoices.length === 0) {
+      return { text: '', tags: [], choices: [], isEnd: true }
+    }
+
+    if (this._story.canContinue) {
+      let text = ''
+      let tags = []
+
+      while (this._story.canContinue) {
+        const raw = this._story.Continue()
+        const currentTags = (this._story.currentTags || []).map(parseTag).filter(Boolean)
+        tags = tags.concat(currentTags)
+
+        const trimmed = raw.trim()
+        if (trimmed !== '') {
+          text = trimmed
+          break
+        }
+      }
+
+      return { text, tags, choices: this.choices, isEnd: false }
+    }
+
+    return { text: '', tags: [], choices: this.choices, isEnd: false }
+  }
+
+  choose(index) {
+    this._story.ChooseChoiceIndex(index)
+  }
+
+  jumpTo(knotName) {
+    this._story.ChoosePathString(knotName)
+  }
+
+  getVariable(name) {
+    return this._story.variablesState[name]
+  }
+
+  /** 快照当前完整状态（JSON 字符串） */
+  snapshot() {
+    return this._story.state.ToJson()
+  }
+
+  /** 从快照恢复 */
+  restore(snapshotJson) {
+    this._story.state.LoadJson(snapshotJson)
+  }
+
+  getSaveState() { return this.snapshot() }
+  loadSaveState(json) { this.restore(json) }
+}
+
+export async function createEngineFromJson(inkJsonObj) {
+  return new InkEngine(inkJsonObj)
+}

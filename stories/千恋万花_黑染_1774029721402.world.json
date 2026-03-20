@@ -1,0 +1,70 @@
+{
+  "meta": {
+    "title": "千恋万花：黑染",
+    "author": "AI Scriptwriter",
+    "description": "当你醒来时，熟悉的穗织染上了未知的黑暗。",
+    "startScene": "forest_awakening",
+    "bgm": "bgm_ominous"
+  },
+  "characters": {
+    "mako": {
+      "name": "茉子",
+      "sprite": "mako",
+      "color": "#A6E22E",
+      "description": "神秘的巫女，身上带着奇怪的黑色纹路。"
+    },
+    "yoshino": {
+      "name": "芦花",
+      "sprite": "yoshino",
+      "color": "#F92672",
+      "description": "活泼的表妹，眼神中似乎失去了高光。"
+    },
+    "protagonist": {
+      "name": "你",
+      "sprite": "none",
+      "color": "#FFFFFF",
+      "description": "穿越而来的主角，唯一的清醒者。"
+    }
+  },
+  "scenes": {
+    "forest_awakening": {
+      "background": "bg_forest",
+      "bgm": "bgm_ominous"
+    },
+    "shrine_creepy": {
+      "background": "bg_shrine",
+      "bgm": "bgm_tension"
+    },
+    "deep_abyss": {
+      "background": "bg_abyss",
+      "bgm": "bgm_horror"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_forest": "https://images.unsplash.com/photo-1542273917363-3b1817f69a2d?w=1280&q=80",
+      "bg_shrine": "https://images.unsplash.com/photo-1528360983277-13d401cdc186?w=1280&q=80",
+      "bg_abyss": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1280&q=80"
+    },
+    "sprites": {
+      "mako": {
+        "normal": "assets/sprites/mako_normal.png",
+        "corrupted": "assets/sprites/mako_corrupted.png",
+        "smile": "assets/sprites/mako_smile.png"
+      },
+      "yoshino": {
+        "normal": "assets/sprites/yoshino_normal.png",
+        "shadow": "assets/sprites/yoshino_shadow.png"
+      }
+    },
+    "audio": {
+      "bgm_ominous": "assets/audio/bgm_ominous.ogg",
+      "bgm_tension": "assets/audio/bgm_tension.ogg",
+      "bgm_horror": "assets/audio/bgm_horror.ogg",
+      "sfx_thunder": "assets/audio/sfx_thunder.ogg"
+    }
+  },
+  "story": {
+    "inkScript": "# author: AI Scriptwriter\n# title: 千恋万花：黑染\n\nVAR corruption_level = 0\n\n=== forest_awakening ===\n# scene: forest_awakening\n# bgm: bgm_ominous\n\n头部剧痛仿佛要裂开一般。我捂着额头，勉强从潮湿的泥土上坐了起来。\n\n四周是熟悉的竹林，但空气中弥漫着一股令人作呕的铁锈味。雾气不是平时那样洁白，而是呈现出一种浑浊的灰暗。\n\n\"这里是...穗织？\"\n\n我明明记得自己正在电脑前推 Galgame，怎么会...\n\n# character: mako corrupted center\n# effect: shake\n\n突然，一个身影无声无息地出现在我面前。\n\n那是茉子。但眼前的她，原本清丽的巫女服上爬满了如同血管般搏动的黑色纹路。那双原本清澈的眼眸，此刻瞳孔扩散，漆黑一片。\n\n茉子：\"你终于醒了...外来者。\"\n\n她的声音像是从深渊底部传来，带着重叠的回音。\n\n* [试图冷静下来询问情况] -> ask_status\n* [惊恐地向后退] -> retreat_action\n\n=== ask_status ===\n~ corruption_level += 1\n\n我强压下心中的恐惧，颤抖着问道。\n\n\"茉子？你怎么了？发生了什么事？\"\n\n茉子歪了歪头，脖颈发出咔咔的骨骼摩擦声。\n\n茉子：\"事？没有什么事。只是...大家都变得'完整'了。这难道不值得高兴吗？\"\n\n她向我伸出手，指尖流淌着黑色的雾气。\n\n茉子：\"来吧，你也该接受治疗了。\"\n\n-> shrine_choice\n\n=== retreat_action ===\n~ corruption_level -= 1\n\n本能告诉我必须远离。我手脚并用向后退去，却撞到了坚硬的树干。\n\n茉子并没有追过来，只是静静地看着我，嘴角裂开一个夸张的弧度。\n\n茉子：\"逃跑？没用的。在这片土地上，无处可逃。\"\n\n# effect: flash\n\n四周的竹子似乎都在蠕动，仿佛无数只黑色的眼睛在盯着我。\n-> shrine_choice\n\n=== shrine_choice ===\n# scene: shrine_creepy\n# bgm: bgm_tension\n\n不知过了多久，我被带到了神社的本殿前。天空呈现出诡异的紫红色，如同坏死的皮肤。\n\n# character: none\n# character: yoshino shadow left\n# character: mako corrupted right\n\n芦花站在那里，她的半张脸已经被黑色的物质覆盖，手里紧紧攥着那把熟悉的扫帚，仿佛那是唯一的武器。\n\n芦花：\"哥哥...你也来了。\"\n\n她的声音断断续续，像是信号不良的收音机。\n\n芦花：\"好痛...哥哥...救救我...或者...加入我们...\"\n\n茉子站在一旁，冷冷地看着这一幕。\n\n茉子：\"别犹豫了。只要让黑泥浸入身体，就不会再感到痛苦。\"\n\n心脏剧烈地跳动着。这是千恋万花的世界，但这绝不是我所知道的那个温馨的故事。这是噩梦。\n\n* [冲过去试图清除芦花身上的黑色物质] -> save_yoshino\n* [质问茉子这一切的源头] -> question_mako\n\n=== save_yoshino ===\n# effect: shake\n\n我无法看着芦花受苦。我猛地冲过去，伸手想要抓下那些蠕动的黑色物质。\n\n\"忍住！芦花！\"\n\n# character: yoshino shadow center\n\n然而，当我的手指触碰到那些黑泥的瞬间，冰冷刺骨的感觉瞬间传遍全身。\n\n芦花：\"哥哥...别碰...它会...吃人...\"\n\n太迟了。黑泥如同有生命一般顺着我的手臂向上攀爬。\n\n-> bad_end\n\n=== question_mako ===\n\"到底是谁把你变成这样的？！朝武...不，那个诅咒到底是什么？！\"\n\n我大声吼道，试图用声音掩盖内心的恐惧。\n\n茉子愣了一下，随即发出一阵尖锐的笑声。\n\n茉子：\"诅咒？不，这是恩赐。这是这片土地真正的意志。\"\n\n她猛地拉近了距离，脸几乎贴到了我的鼻尖。\n\n茉子：\"而且...你已经在里面了。\"\n\n-> mystery_end\n\n=== bad_end ===\n# scene: deep_abyss\n# bgm: bgm_horror\n# character: none\n\n视线迅速模糊。我的意识开始下沉，仿佛坠入深海。\n\n在最后的一丝清醒中，我看到芦花眼中的高光彻底熄灭了。\n\n芦花：\"哥哥...我们...永远...在一起了...\"\n\n我的手背变成了黑色。\n\n系统提示：达成结局 -【共犯者】\n\n-> END\n\n=== mystery_end ===\n# scene: deep_abyss\n# bgm: bgm_horror\n# character: none\n\n世界开始崩塌。神社、竹林、天空，一切都化作了黑色的线条与色块。\n\n茉子的话在耳边回荡：\"这只是一个坏掉的剧本罢了。\"\n\n或许，穿越本身就是错误的开始。\n\n但我还有意识。只要还有意识...\n\n我闭上眼睛，试图在黑暗中寻找那一丝微弱的剑光。\n\n系统提示：达成结局 -【觉醒的余烬】\n\n-> END\n"
+  }
+}
