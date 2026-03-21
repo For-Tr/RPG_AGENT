@@ -73,6 +73,10 @@ export class GameController {
     // 当前章节结束 tag 声明的下一章号（由 chapter_end tag 写入）
     this._pendingNextChapterNum = 2
 
+    // 服务端已持久化的最大章节号（重新打开故事时注入）
+    // inkJson 里已包含这些章节的 knot，可以直接跳转，无需重新生成
+    this._preloadedMaxChapter = chapterOptions.maxChapter || 1
+
     // 当前是否处于“章节切换过渡”状态（等待下一章生成）
     this._awaitingChapter = false
 
@@ -83,6 +87,13 @@ export class GameController {
     // 游戏场景代码预生成缓存
     // key = _makeSceneCacheKey(gameId, params), value = Promise<string>(场景代码)
     this._sceneCodeCache = new Map()
+
+    // 从服务端返回的持久化场景缓存（游客/VIP重进时注入，key=cacheKey, value=sceneCode）
+    // 在 _fetchGameSceneCode 中优先命中，完全跳过 LLM 调用
+    const preloadedScenes = chapterOptions.sceneCache || {}
+    for (const [key, code] of Object.entries(preloadedScenes)) {
+      if (code) this._sceneCodeCache.set(key, Promise.resolve(code))
+    }
 
     this._onKeydown = null
     this._onClick   = null
@@ -300,7 +311,7 @@ export class GameController {
       } else {
         console.info(`[GameController] 缓存未命中，实时生成: ${cacheKey}`)
         this.onChapterStatus?.(`⚔️ 进入${gameId}场景，GameScene Agent 正在生成场景…`)
-        sceneCodePromise = this._fetchGameSceneCode(ctx)
+        sceneCodePromise = this._fetchGameSceneCode(ctx, cacheKey)
         this._sceneCodeCache.set(cacheKey, sceneCodePromise)
       }
 
@@ -396,30 +407,38 @@ export class GameController {
 
   /**
    * 向后端 /api/game/gen-scene 请求 LLM 生成场景代码
-   * 如果接口不可用（无 apiKey / 非 VIP）则返回空字符串，触发降级
+   * 服务端优先查数据库缓存（slug + cacheKey），命中则直接返回，无需 LLM
+   * 如果无缓存且无 apiKey（游客），则返回空字符串，触发 FallbackScene 降级
+   *
+   * @param {object} ctx       战斗上下文
+   * @param {string} [cacheKey] 场景缓存 key（由调用方传入，便于服务端精确查缓存）
    */
-  async _fetchGameSceneCode(ctx) {
+  async _fetchGameSceneCode(ctx, cacheKey) {
     const API_BASE = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_BASE?.replace(/\/$/, '')) || ''
 
-    // 非 VIP 模式或本地预编译故事：跳过 Agent，直接用 FallbackScene
     const apiKey = this._chapterOptions?.apiKey
-    if (!apiKey) {
-      console.info('[GameController] 无 apiKey，直接使用 FallbackScene')
-      return ''   // SceneSandbox 收到空字符串会走降级
-    }
+    const slug   = this._chapterOptions?.slug || ''
 
     const res = await fetch(`${API_BASE}/api/game/gen-scene`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ ctx, apiKey })
+      body: JSON.stringify({ ctx, apiKey: apiKey || undefined, slug, cacheKey })
     })
 
     if (!res.ok) {
       const err = await res.json().catch(() => ({}))
+      // 无 apiKey 且无缓存：服务端会返回 400，这里直接降级 FallbackScene
+      if (res.status === 400 && !apiKey) {
+        console.info('[GameController] 无 apiKey 且无缓存，使用 FallbackScene')
+        return ''
+      }
       throw new Error(err.error || `gen-scene 接口失败: ${res.status}`)
     }
 
     const data = await res.json()
+    if (data.fromCache) {
+      console.info(`[GameController] 命中服务端场景缓存: ${cacheKey}`)
+    }
     return data.sceneCode || ''
   }
 
@@ -455,7 +474,7 @@ export class GameController {
         console.info(`[GameController] 预生成场景: ${cacheKey}`)
         // 构建临时 ctx（此时对话上下文未知，但 enemy/scene/theme 等关键参数已知）
         const ctx = this._buildGameCtx(gameId, params)
-        const p   = this._fetchGameSceneCode(ctx).catch(err => {
+        const p   = this._fetchGameSceneCode(ctx, cacheKey).catch(err => {
           console.warn(`[GameController] 预生成失败 (${cacheKey}):`, err.message)
           this._sceneCodeCache.delete(cacheKey)   // 删掉让真正到达时重试
           return ''
@@ -483,6 +502,27 @@ export class GameController {
   // ─────────────────────────────────────────────
 
   async _handleChapterTransition() {
+    const nextNum = this._pendingNextChapterNum
+
+    // ── 优先路径：inkJson 里已包含该章节（数据库预加载的脚本），直接跳转，无需生成 ──
+    if (nextNum <= this._preloadedMaxChapter) {
+      const startKnot = `ch${nextNum}_start`
+      try {
+        this._engine.jumpTo(startKnot)
+        this._currentChapterNum     = nextNum
+        this._pendingNextChapterNum = nextNum + 1
+        this.onChapterChange?.(nextNum)
+        this.onChapterStatus?.(`第${nextNum}章`)
+        this._awaitingChapter = false
+        this._waitingForInput = false
+        this._advance()
+        return
+      } catch (e) {
+        console.warn(`[GameController] 预加载章节跳转失败 ${startKnot}:`, e.message)
+        // 跳转失败则继续走生成流程
+      }
+    }
+
     if (!this._chapterBuffer) {
       this._waitingForInput = true
       return
@@ -491,9 +531,6 @@ export class GameController {
     // 防止重复进入
     if (this._awaitingChapter) return
     this._awaitingChapter = true
-
-    // 锁定目标章节号（使用 chapter_end tag 声明的值，而非 buffer 内部计数）
-    const nextNum = this._pendingNextChapterNum
 
     // 检查是否已就绪且未被消费
     const bufEntry = this._chapterBuffer._buffer[nextNum]

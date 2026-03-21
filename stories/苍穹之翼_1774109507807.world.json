@@ -1,0 +1,86 @@
+{
+  "meta": {
+    "title": "苍穹之翼",
+    "author": "VN Studio",
+    "description": "一名年轻飞行员在战火中寻找天空的意义",
+    "startScene": "hangar",
+    "bgm": "main_theme"
+  },
+  "characters": {
+    "ace": {
+      "name": "凌风",
+      "color": "#FF6B35",
+      "description": "天才飞行员，性格冷静"
+    },
+    "commander": {
+      "name": "雷队长",
+      "color": "#E63946",
+      "description": "严格但关心队员"
+    },
+    "mechanic": {
+      "name": "小雪",
+      "color": "#F4A261",
+      "description": "天才机械师，活泼"
+    },
+    "rival": {
+      "name": "暗影",
+      "color": "#9B2226",
+      "description": "神秘敌方王牌"
+    }
+  },
+  "scenes": {
+    "hangar": {
+      "background": "hangar",
+      "bgm": "main_theme"
+    },
+    "runway": {
+      "background": "runway",
+      "bgm": "takeoff"
+    },
+    "cockpit": {
+      "background": "cockpit",
+      "bgm": "combat"
+    },
+    "dogfight": {
+      "background": "dogfight",
+      "bgm": "combat_intense"
+    },
+    "sunset": {
+      "background": "sunset",
+      "bgm": "ending"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "hangar": "https://images.unsplash.com/photo-1540575467063-178a50c2df87?w=1280&q=80",
+      "runway": "https://images.unsplash.com/photo-1474302770737-173ee21bab63?w=1280&q=80",
+      "cockpit": "https://images.unsplash.com/photo-1559060017-445fb9722f2a?w=1280&q=80",
+      "dogfight": "https://images.unsplash.com/photo-1474540412665-1cdae210ae6b?w=1280&q=80",
+      "sunset": "https://images.unsplash.com/photo-1509803874385-db7c23652552?w=1280&q=80"
+    },
+    "sprites": {
+      "ace": {
+        "normal": "assets/sprites/ace_normal.png"
+      },
+      "commander": {
+        "normal": "assets/sprites/commander_normal.png"
+      },
+      "mechanic": {
+        "normal": "assets/sprites/mechanic_normal.png"
+      },
+      "rival": {
+        "normal": "assets/sprites/rival_normal.png"
+      }
+    },
+    "audio": {
+      "main_theme": "assets/audio/main_theme.mp3",
+      "takeoff": "assets/audio/takeoff.mp3",
+      "combat": "assets/audio/combat.mp3",
+      "combat_intense": "assets/audio/combat_intense.mp3",
+      "ending": "assets/audio/ending.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: hangar\n引擎的轰鸣声透过厚重的头盔传来，那是战机起飞前特有的低频震动。\n# character: ace serious right\n蝰蛇：雷达显示有不明飞行物正在快速接近，雷，你看到了吗？\n# character: ace calm left\n雷：看到了。信号特征不明……该死，是黑翼中队的伪装信号。\n# scene: runway\n警报声瞬间撕裂了夜空的宁静，红色的警示灯在驾驶舱内疯狂闪烁。\n# character: ace panic right\n蝰蛇：这绝对是伏击！我们要被锁定了！怎么办，长机？\n我的手指悬在武器发射键上，汗水顺着额头滑落。\n# chapter_end: 2\n* [全速迎击] -> choice_engage\n* [释放干扰弹撤离] -> choice_retreat\n\n=== choice_engage ===\n# scene: cockpit\n雷：别慌！开启加力燃烧室，冲散他们的阵型！\n# character: ace excited right\n蝰蛇：这才像样！让我们给他们点颜色看看！\n战机如离弦之箭刺破夜幕，机炮的火光瞬间照亮了云层。\n-> ch1_end\n=== choice_retreat ===\n# scene: dogfight\n雷：敌众我寡，不要硬拼。立刻释放干扰弹，降低高度！\n# character: ace worried right\n蝰蛇：明白……正在规避动作，希望能甩掉他们。\n机身猛地侧翻，钻入厚重的积雨云中，身后的导弹爆炸声震耳欲聋。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

@@ -33,7 +33,7 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import bcrypt from 'bcryptjs'
 import { signToken, requireAuth, extractUser } from './auth/middleware.js'
-import { userDb, storyDb, chapterDb, saveDb } from './db/database.js'
+import { userDb, storyDb, chapterDb, saveDb, gameSceneDb } from './db/database.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT        = join(__dirname, '..')
@@ -156,9 +156,12 @@ app.get(`${BASE}/api/auth/me`, (req, res) => {
 
 // ── 公开故事库接口 ─────────────────────────────────────────
 
-// GET /mvp/api/stories  返回内置故事 + 所有 VIP 生成故事
+// GET /mvp/api/stories  返回内置故事 + VIP 生成故事
+// 规则：登录用户可见自己全部 + 他人公开；游客只见公开 VIP 故事
 app.get(`${BASE}/api/stories`, (req, res) => {
   try {
+    const currentUser = extractUser(req)   // null = 游客
+
     // 内置故事（文件系统）
     const files      = readdirSync(STORIES_DIR)
     const worldFiles = files.filter(f => f.endsWith('.world.json'))
@@ -181,19 +184,27 @@ app.get(`${BASE}/api/stories`, (req, res) => {
     }).filter(Boolean)
 
     // VIP 生成故事（数据库）
-    const dbStories = storyDb.listAll().map(s => {
-      const world = JSON.parse(s.world_json)
-      return {
-        slug:        s.slug,
-        title:       s.title,
-        description: world.meta?.description || '',
-        author:      s.username,
-        hasInk:      true,
-        createdAt:   s.created_at * 1000,
-        source:      'vip',
-        userId:      s.user_id
-      }
-    })
+    // 游客：仅公开；登录用户：自己全部 + 他人公开
+    const dbStories = storyDb.listAll()
+      .filter(s => {
+        if (s.is_public === 1) return true                          // 公开的所有人可见
+        if (currentUser && s.user_id === currentUser.id) return true // 自己的私有也可见
+        return false
+      })
+      .map(s => {
+        const world = JSON.parse(s.world_json)
+        return {
+          slug:        s.slug,
+          title:       s.title,
+          description: world.meta?.description || '',
+          author:      s.username,
+          hasInk:      true,
+          createdAt:   s.created_at * 1000,
+          source:      'vip',
+          userId:      s.user_id,
+          isPublic:    s.is_public === 1
+        }
+      })
 
     const list = [...dbStories, ...builtinList]
     list.sort((a, b) => {
@@ -217,6 +228,41 @@ app.get(`${BASE}/stories/*`, (req, res) => {
   const mime = filePath.endsWith('.json') ? 'application/json' : 'text/plain'
   res.setHeader('Content-Type', mime)
   createReadStream(filePath).pipe(res)
+})
+
+// ── 公开故事接口（游客可访问）────────────────────────────
+
+// GET /mvp/api/public/stories/:slug
+// 返回公开 VIP 故事的完整内容（world + inkJson + 最新章节 + 游戏场景缓存）
+// 游客无需登录，但故事必须被 VIP 设为公开
+app.get(`${BASE}/api/public/stories/:slug`, (req, res) => {
+  try {
+    const story = storyDb.findPublicBySlug(req.params.slug)
+    if (!story) return res.status(404).json({ error: '故事不存在或未公开' })
+
+    // 取最新章节（如有）
+    const latestChapter  = chapterDb.getLatestChapter(story.id)
+    const currentScript  = latestChapter ? latestChapter.full_script  : story.ink_script
+    const currentInkJson = latestChapter ? latestChapter.full_ink_json : story.ink_json
+
+    // 取所有游戏场景缓存（让游客无需 apiKey 也能游玩已生成的游戏场景）
+    const sceneCaches = gameSceneDb.listByStory(story.id)
+    const sceneMap = {}
+    for (const sc of sceneCaches) sceneMap[sc.cache_key] = sc.scene_code
+
+    res.json({
+      slug:        story.slug,
+      title:       story.title,
+      worldJson:   JSON.parse(story.world_json),
+      inkJson:     JSON.parse(currentInkJson),
+      inkScript:   currentScript,
+      storyId:     story.id,
+      maxChapter:  latestChapter ? latestChapter.chapter_num : 1,
+      sceneCache:  sceneMap   // { [cacheKey]: sceneCode }
+    })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
 })
 
 // ── VIP 故事接口 ──────────────────────────────────────────
@@ -277,6 +323,11 @@ app.get(`${BASE}/api/vip/stories/:slug`, requireAuth, (req, res) => {
     const currentScript  = latestChapter ? latestChapter.full_script  : story.ink_script
     const currentInkJson = latestChapter ? latestChapter.full_ink_json : story.ink_json
 
+    // 附带场景缓存（VIP 重进故事时可直接恢复已生成的游戏场景）
+    const sceneCaches = gameSceneDb.listByStory(story.id)
+    const sceneCache  = {}
+    for (const sc of sceneCaches) sceneCache[sc.cache_key] = sc.scene_code
+
     res.json({
       slug:        story.slug,
       title:       story.title,
@@ -284,7 +335,9 @@ app.get(`${BASE}/api/vip/stories/:slug`, requireAuth, (req, res) => {
       inkJson:     JSON.parse(currentInkJson),
       inkScript:   currentScript,
       storyId:     story.id,
-      maxChapter:  latestChapter ? latestChapter.chapter_num : 1
+      maxChapter:  latestChapter ? latestChapter.chapter_num : 1,
+      isPublic:    story.is_public === 1,
+      sceneCache   // { [cacheKey]: sceneCode }
     })
   } catch (e) {
     res.status(500).json({ error: e.message })
@@ -413,6 +466,30 @@ app.get(`${BASE}/api/vip/load/:slug`, requireAuth, (req, res) => {
   }
 })
 
+// POST /mvp/api/vip/publish/:slug  公开故事（游客可访问）
+app.post(`${BASE}/api/vip/publish/:slug`, requireAuth, (req, res) => {
+  try {
+    const story = storyDb.findByUserIdAndSlug(req.user.id, req.params.slug)
+    if (!story) return res.status(404).json({ error: '故事不存在' })
+    storyDb.setPublic(story.id, true)
+    res.json({ ok: true, isPublic: true })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/vip/unpublish/:slug  取消公开
+app.post(`${BASE}/api/vip/unpublish/:slug`, requireAuth, (req, res) => {
+  try {
+    const story = storyDb.findByUserIdAndSlug(req.user.id, req.params.slug)
+    if (!story) return res.status(404).json({ error: '故事不存在' })
+    storyDb.setPublic(story.id, false)
+    res.json({ ok: true, isPublic: false })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
 // ── /mvp/api/compile-ink  编译 Ink 源码（VIP 接口）────────
 
 app.post(`${BASE}/api/compile-ink`, async (req, res) => {
@@ -508,18 +585,48 @@ app.post(`${BASE}/api/generate-chapter`, async (req, res) => {
 
 // ── /mvp/api/game/gen-scene  GameScene Agent（prod）────────
 // 接收战斗上下文，调用 LLM 生成 Phaser Scene 代码字符串
-// 无需登录（apiKey 由客户端传入），但可按需加鉴权
+// 优先读数据库缓存（story_id + cache_key），命中直接返回，不调 LLM
+// 生成成功后自动持久化到 game_scene_cache 表
 
 app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
   try {
-    const { ctx, apiKey } = req.body
-    if (!ctx)    return res.status(400).json({ error: '缺少 ctx 字段' })
-    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey 字段' })
+    const { ctx, apiKey, slug, cacheKey } = req.body
+    if (!ctx) return res.status(400).json({ error: '缺少 ctx 字段' })
+
+    // ── 优先查数据库缓存（游客 / VIP 重进时均可命中）────────────────
+    if (slug && cacheKey) {
+      // 先按 slug 查故事（不限 user，因为公开故事游客也要能命中缓存）
+      const dbStory = storyDb.findBySlug(slug)
+      if (dbStory) {
+        const cached = gameSceneDb.find(dbStory.id, cacheKey)
+        if (cached) {
+          console.info(`[gen-scene] 命中数据库缓存: ${slug}/${cacheKey}`)
+          return res.json({ sceneCode: cached.scene_code, fromCache: true })
+        }
+      }
+    }
+
+    // ── 无缓存，调 LLM 生成 ──────────────────────────────────────────
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey 字段（无缓存时必需）' })
 
     const { generateGameScene } = await import('./ai/gameSceneAgent.js')
     const sceneCode = await generateGameScene(ctx, apiKey)
 
-    res.json({ sceneCode })
+    // ── 生成成功后写入缓存 ───────────────────────────────────────────
+    if (sceneCode && slug && cacheKey) {
+      try {
+        const dbStory = storyDb.findBySlug(slug)
+        if (dbStory) {
+          gameSceneDb.upsert(dbStory.id, cacheKey, sceneCode)
+          console.info(`[gen-scene] 已持久化场景缓存: ${slug}/${cacheKey}`)
+        }
+      } catch (cacheErr) {
+        // 持久化失败不影响正常流程
+        console.warn('[gen-scene] 场景缓存写入失败:', cacheErr.message)
+      }
+    }
+
+    res.json({ sceneCode, fromCache: false })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

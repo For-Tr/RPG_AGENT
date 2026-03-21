@@ -165,7 +165,9 @@ function showAuthError(msg) {
 
 async function loadStoryList() {
   try {
-    const res = await fetch(`${API_BASE}/api/stories`)
+    const headers = {}
+    if (isLoggedIn()) headers['Authorization'] = `Bearer ${getToken()}`
+    const res = await fetch(`${API_BASE}/api/stories`, { headers })
     if (!res.ok) throw new Error('接口异常')
     const list = await res.json()
 
@@ -194,6 +196,9 @@ function createStoryCard(story) {
 
   const isVip      = story.source === 'vip'
   const isBuiltin  = story.createdAt === null
+  const isPublic   = story.isPublic === true
+  const isMyStory  = isVip && isLoggedIn() && getUser()?.id === story.userId
+
   const badge      = isVip ? '✦ VIP' : (isBuiltin ? '内置' : '已保存')
   const badgeClass = isVip ? 'story-card-badge story-card-badge-vip' : 'story-card-badge'
 
@@ -204,9 +209,107 @@ function createStoryCard(story) {
     ${story.author ? `<div class="story-card-author">by ${escapeHtml(story.author)}</div>` : ''}
   `
 
+  // VIP 自己的故事：底部追加一条操作栏（公开开关）
+  if (isMyStory) {
+    const bar = document.createElement('div')
+    bar.style.cssText = [
+      'display:flex', 'align-items:center', 'justify-content:space-between',
+      'margin-top:10px', 'padding-top:8px',
+      'border-top:1px solid rgba(255,255,255,0.08)',
+      'cursor:default'
+    ].join(';')
+    bar.addEventListener('click', e => e.stopPropagation())
+
+    // 左侧：状态文字
+    const label = document.createElement('span')
+    label.style.cssText = 'font-size:0.7rem;transition:color 0.25s;user-select:none'
+    const setLabel = (pub) => {
+      label.textContent  = pub ? '🌐 公开' : '🔒 私有'
+      label.style.color  = pub ? '#7ecfff' : 'rgba(255,255,255,0.3)'
+    }
+    setLabel(isPublic)
+
+    // 右侧：Toggle Switch
+    const switchWrap = document.createElement('label')
+    switchWrap.title = isPublic ? '点击设为私有' : '点击公开，游客可游玩'
+    switchWrap.style.cssText = [
+      'position:relative', 'display:inline-flex', 'align-items:center',
+      'width:36px', 'height:20px', 'cursor:pointer', 'flex-shrink:0'
+    ].join(';')
+
+    const hiddenInput = document.createElement('input')
+    hiddenInput.type    = 'checkbox'
+    hiddenInput.checked = isPublic
+    hiddenInput.style.cssText = 'opacity:0;width:0;height:0;position:absolute'
+
+    const track = document.createElement('span')
+    const setTrack = (pub) => {
+      track.style.cssText = [
+        'position:absolute', 'inset:0', 'border-radius:20px',
+        'transition:background 0.25s',
+        `background:${pub ? '#3b9eff' : 'rgba(255,255,255,0.12)'}`
+      ].join(';')
+    }
+    setTrack(isPublic)
+
+    const thumb = document.createElement('span')
+    const setThumb = (pub) => {
+      thumb.style.cssText = [
+        'position:absolute', 'top:3px', 'width:14px', 'height:14px',
+        'border-radius:50%', 'background:#fff',
+        'transition:left 0.25s',
+        `left:${pub ? '19px' : '3px'}`
+      ].join(';')
+    }
+    setThumb(isPublic)
+
+    let busy = false
+    switchWrap.addEventListener('click', async (e) => {
+      e.stopPropagation()
+      if (busy) return
+      busy = true
+      const nowPublic = hiddenInput.checked
+      const action    = nowPublic ? 'unpublish' : 'publish'
+      // 先乐观更新 UI
+      hiddenInput.checked = !nowPublic
+      setTrack(!nowPublic)
+      setThumb(!nowPublic)
+      setLabel(!nowPublic)
+      switchWrap.title = !nowPublic ? '点击设为私有' : '点击公开，游客可游玩'
+      try {
+        const res = await fetch(`${API_BASE}/api/vip/${action}/${encodeURIComponent(story.slug)}`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${getToken()}` }
+        })
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '操作失败')
+        showToast(!nowPublic ? '已公开，游客可游玩 🌐' : '已设为私有 🔒')
+        // 静默刷新列表（不打断当前视图）
+        loadStoryList()
+      } catch (err) {
+        // 回滚 UI
+        hiddenInput.checked = nowPublic
+        setTrack(nowPublic)
+        setThumb(nowPublic)
+        setLabel(nowPublic)
+        switchWrap.title = nowPublic ? '点击设为私有' : '点击公开，游客可游玩'
+        showToast(`❌ ${err.message}`)
+      } finally {
+        busy = false
+      }
+    })
+
+    switchWrap.appendChild(hiddenInput)
+    switchWrap.appendChild(track)
+    switchWrap.appendChild(thumb)
+
+    bar.appendChild(label)
+    bar.appendChild(switchWrap)
+    card.appendChild(bar)
+  }
+
   card.addEventListener('click', () => {
     if (isVip) {
-      playVipStory(story.slug, story.title)
+      playVipStory(story.slug, story.title, isPublic)
     } else {
       playStoryBySlug(story.slug, story.title)
     }
@@ -238,8 +341,12 @@ async function playStoryBySlug(slug, title) {
 }
 
 // 加载 VIP 故事（数据库）
-async function playVipStory(slug, title) {
-  if (!isLoggedIn()) {
+// isPublicStory=true 时游客也可访问（走 /api/public/stories/:slug）
+async function playVipStory(slug, title, isPublicStory = false) {
+  const loggedIn = isLoggedIn()
+
+  // 私有故事：必须登录
+  if (!isPublicStory && !loggedIn) {
     openAuthModal()
     showToast('请先登录以游玩 VIP 故事')
     return
@@ -249,25 +356,45 @@ async function playVipStory(slug, title) {
   setCardsDisabled(true)
 
   try {
-    const res = await fetch(`${API_BASE}/api/vip/stories/${encodeURIComponent(slug)}`, {
-      headers: { 'Authorization': `Bearer ${getToken()}` }
-    })
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}))
-      throw new Error(err.error || '加载故事失败')
+    let storyData
+
+    if (loggedIn) {
+      // VIP 自己登录：走认证接口（可获得完整 sceneCache + isPublic 状态）
+      const res = await fetch(`${API_BASE}/api/vip/stories/${encodeURIComponent(slug)}`, {
+        headers: { 'Authorization': `Bearer ${getToken()}` }
+      })
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || '加载故事失败')
+      }
+      storyData = await res.json()
+    } else {
+      // 游客：走公开接口（仅公开故事可访问）
+      const res = await fetch(`${API_BASE}/api/public/stories/${encodeURIComponent(slug)}`)
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || '故事不存在或未公开')
+      }
+      storyData = await res.json()
     }
 
-    const { worldJson, inkJson, inkScript, storyId } = await res.json()
+    const { worldJson, inkJson, inkScript, storyId, sceneCache, maxChapter } = storyData
 
     const apiKey = apiKeyEl?.value.trim() || ''
-    const chapterOptions = apiKey ? {
-      apiKey,
+
+    // sceneCache 注入 chapterOptions，让 GameController 预热内存缓存
+    // maxChapter 告诉 GameController 已持久化到第几章，重进时直接跳转无需重新生成
+    // 游客无 apiKey，但有 sceneCache + maxChapter 时仍能完整游玩已生成的内容
+    const chapterOptions = {
       currentScript: inkScript || '',
-      devMode: true,
+      devMode:       !!(apiKey),   // 有 apiKey 才开启新章节生成模式
       slug,
-      isVip: true,
-      storyId
-    } : {}
+      isVip:         loggedIn,
+      storyId,
+      sceneCache:    sceneCache || {},
+      maxChapter:    maxChapter  || 1   // 已持久化的最大章节号
+    }
+    if (apiKey) chapterOptions.apiKey = apiKey
 
     await startGame(worldJson, inkJson, chapterOptions, slug)
   } catch (e) {

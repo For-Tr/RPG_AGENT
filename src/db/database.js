@@ -71,8 +71,19 @@ function initSchema(db) {
       world_json   TEXT    NOT NULL,         -- JSON 字符串
       ink_script   TEXT    NOT NULL,         -- 完整 ink 源码（随章节推进会更新）
       ink_json     TEXT    NOT NULL,         -- 编译后的 ink JSON
+      is_public    INTEGER NOT NULL DEFAULT 0, -- 1=公开（游客可玩），0=私有
       created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
       updated_at   INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    -- LLM 生成的 Phaser 游戏场景代码缓存（按故事 + 场景参数 key 存储）
+    CREATE TABLE IF NOT EXISTS game_scene_cache (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      story_id     INTEGER NOT NULL REFERENCES user_stories(id) ON DELETE CASCADE,
+      cache_key    TEXT    NOT NULL,   -- GameController._makeSceneCacheKey() 生成的 key
+      scene_code   TEXT    NOT NULL,  -- LLM 生成的 Phaser Scene JS 代码字符串
+      created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      UNIQUE(story_id, cache_key)
     );
 
     -- VIP 用户故事的章节脚本（每生成一章就追加一条）
@@ -107,12 +118,18 @@ function initSchema(db) {
 
   // 热迁移：为旧数据库添加新字段（已有时忽略）
   // 注意：此处直接使用传入的 db 参数，不能调用 getDb()，否则会递归
-  const cols = db.prepare(`PRAGMA table_info(user_saves)`).all().map(c => c.name)
-  if (!cols.includes('current_chapter_num')) {
+  const saveCols = db.prepare(`PRAGMA table_info(user_saves)`).all().map(c => c.name)
+  if (!saveCols.includes('current_chapter_num')) {
     db.prepare(`ALTER TABLE user_saves ADD COLUMN current_chapter_num INTEGER NOT NULL DEFAULT 1`).run()
   }
-  if (!cols.includes('pending_next_chapter')) {
+  if (!saveCols.includes('pending_next_chapter')) {
     db.prepare(`ALTER TABLE user_saves ADD COLUMN pending_next_chapter INTEGER NOT NULL DEFAULT 2`).run()
+  }
+
+  // 热迁移：user_stories 加 is_public 字段
+  const storyCols = db.prepare(`PRAGMA table_info(user_stories)`).all().map(c => c.name)
+  if (!storyCols.includes('is_public')) {
+    db.prepare(`ALTER TABLE user_stories ADD COLUMN is_public INTEGER NOT NULL DEFAULT 0`).run()
   }
 }
 
@@ -182,8 +199,29 @@ export const storyDb = {
   // 列出所有用户故事（供故事库接口合并展示）
   listAll() {
     return getDb().prepare(
-      'SELECT s.id, s.slug, s.title, s.world_json, s.user_id, s.created_at, u.username FROM user_stories s JOIN users u ON s.user_id = u.id ORDER BY s.updated_at DESC'
+      'SELECT s.id, s.slug, s.title, s.world_json, s.user_id, s.is_public, s.created_at, u.username FROM user_stories s JOIN users u ON s.user_id = u.id ORDER BY s.updated_at DESC'
     ).all()
+  },
+
+  // 列出所有公开的 VIP 故事（游客可访问）
+  listPublic() {
+    return getDb().prepare(
+      'SELECT s.id, s.slug, s.title, s.world_json, s.user_id, s.is_public, s.created_at, u.username FROM user_stories s JOIN users u ON s.user_id = u.id WHERE s.is_public = 1 ORDER BY s.updated_at DESC'
+    ).all()
+  },
+
+  // 按 slug 读取公开故事（游客可访问，不验证 user_id）
+  findPublicBySlug(slug) {
+    return getDb().prepare(
+      'SELECT * FROM user_stories WHERE slug = ? AND is_public = 1'
+    ).get(slug)
+  },
+
+  // 设置公开/私有状态
+  setPublic(storyId, isPublic) {
+    getDb().prepare(
+      `UPDATE user_stories SET is_public = ?, updated_at = strftime('%s','now') WHERE id = ?`
+    ).run(isPublic ? 1 : 0, storyId)
   }
 }
 
@@ -222,6 +260,35 @@ export const chapterDb = {
       storyId, chapterNum, chunkScript, fullScript,
       typeof fullInkJson === 'string' ? fullInkJson : JSON.stringify(fullInkJson)
     )
+  }
+}
+
+// ─────────────────────────────────────────────
+// 游戏场景代码缓存 CRUD
+// ─────────────────────────────────────────────
+
+export const gameSceneDb = {
+  find(storyId, cacheKey) {
+    return getDb().prepare(
+      'SELECT * FROM game_scene_cache WHERE story_id = ? AND cache_key = ?'
+    ).get(storyId, cacheKey)
+  },
+
+  upsert(storyId, cacheKey, sceneCode) {
+    getDb().prepare(`
+      INSERT INTO game_scene_cache (story_id, cache_key, scene_code)
+      VALUES (?, ?, ?)
+      ON CONFLICT(story_id, cache_key) DO UPDATE SET
+        scene_code = excluded.scene_code,
+        created_at = strftime('%s','now')
+    `).run(storyId, cacheKey, sceneCode)
+  },
+
+  // 读取故事下所有缓存的场景（游客游玩公开故事时批量预热用）
+  listByStory(storyId) {
+    return getDb().prepare(
+      'SELECT cache_key, scene_code FROM game_scene_cache WHERE story_id = ?'
+    ).all(storyId)
   }
 }
 
