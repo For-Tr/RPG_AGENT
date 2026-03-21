@@ -1,12 +1,20 @@
 /**
  * main.js
  * 应用入口：故事库展示、游戏启动
- * prod 环境：仅保留故事库，移除所有 AI 生成入口
+ *
+ * 权限划分：
+ *   游客（未登录）  → 仅浏览故事库，点击内置故事即可游玩
+ *   VIP（已登录）   → 全功能：AI 生成故事、章节流式生成、云端存档
+ *
+ * 注册已关闭，账号由管理员内置
  */
 
 import { GameController } from './engine/GameController.js'
+import {
+  getUser, isLoggedIn, getToken,
+  login, logout, verifySession
+} from './auth/auth.js'
 
-// API 路径前缀：prod 部署在 /mvp 子路由下，dev 直接在根路径
 const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
 
 // ─────────────────────────────────────────────────────────
@@ -26,17 +34,27 @@ const historyListEl   = document.getElementById('history-list')
 const storyListEl     = document.getElementById('story-list')
 const libraryCountEl  = document.getElementById('library-count')
 
-// AI 相关 DOM（prod 环境整块移除）
+// 用户栏
+const userBarGuest  = document.getElementById('user-bar-guest')
+const userBarLogged = document.getElementById('user-bar-logged')
+const userNameEl    = document.getElementById('user-name')
+const btnOpenLogin  = document.getElementById('btn-open-login')
+const btnLogout     = document.getElementById('btn-logout')
+
+// AI 生成区（VIP 专属）
+const aiSection      = document.getElementById('ai-section')
 const btnGenerate    = document.getElementById('btn-generate')
 const storyPromptEl  = document.getElementById('story-prompt')
 const apiKeyEl       = document.getElementById('api-key')
 const generateStatus = document.getElementById('generate-status')
 
-// prod 环境：移除 AI 生成区块 DOM
-if (import.meta.env.PROD) {
-  document.getElementById('ai-divider')?.remove()
-  document.getElementById('ai-form')?.remove()
-}
+// 认证弹窗（纯登录，无注册）
+const authModal       = document.getElementById('auth-modal')
+const authModalClose  = document.getElementById('auth-modal-close')
+const loginUsernameEl = document.getElementById('auth-login-username')
+const loginPasswordEl = document.getElementById('auth-login-password')
+const loginErrorEl    = document.getElementById('auth-login-error')
+const btnAuthLogin    = document.getElementById('btn-auth-login')
 
 const gameElements = {
   screen:          gameScreen,
@@ -59,6 +77,87 @@ const gameElements = {
 let controller    = null
 let autoPlayTimer = null
 let isAutoPlay    = false
+let _currentSlug  = null   // 当前故事 slug（VIP 云端存档需要）
+
+// ─────────────────────────────────────────────────────────
+// 用户栏渲染
+// ─────────────────────────────────────────────────────────
+
+function renderUserBar() {
+  const user = getUser()
+  if (user) {
+    userBarGuest.classList.add('hidden')
+    userBarLogged.classList.remove('hidden')
+    userNameEl.textContent = user.username
+    aiSection?.classList.remove('hidden')
+  } else {
+    userBarGuest.classList.remove('hidden')
+    userBarLogged.classList.add('hidden')
+    aiSection?.classList.add('hidden')
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+// 认证弹窗（仅登录）
+// ─────────────────────────────────────────────────────────
+
+function openAuthModal() {
+  authModal.classList.remove('hidden')
+  loginErrorEl.classList.add('hidden')
+  loginUsernameEl.value = ''
+  loginPasswordEl.value = ''
+  setTimeout(() => loginUsernameEl.focus(), 100)
+}
+
+function closeAuthModal() {
+  authModal.classList.add('hidden')
+  loginErrorEl.classList.add('hidden')
+  loginUsernameEl.value = ''
+  loginPasswordEl.value = ''
+}
+
+btnOpenLogin.addEventListener('click', openAuthModal)
+authModalClose.addEventListener('click', closeAuthModal)
+authModal.addEventListener('click', e => { if (e.target === authModal) closeAuthModal() })
+
+btnAuthLogin.addEventListener('click', async () => {
+  const username = loginUsernameEl.value.trim()
+  const password = loginPasswordEl.value.trim()
+  if (!username || !password) {
+    showAuthError('请填写用户名和密码')
+    return
+  }
+  btnAuthLogin.disabled = true
+  btnAuthLogin.textContent = '登录中…'
+  const result = await login(username, password)
+  btnAuthLogin.disabled = false
+  btnAuthLogin.textContent = '登录'
+  if (result.error) {
+    showAuthError(result.error)
+  } else {
+    closeAuthModal()
+    renderUserBar()
+    loadStoryList()
+    showToast(`欢迎回来，${result.user.username} ✦`)
+  }
+})
+
+// Enter 快捷提交
+loginPasswordEl.addEventListener('keydown', e => { if (e.key === 'Enter') btnAuthLogin.click() })
+loginUsernameEl.addEventListener('keydown', e => { if (e.key === 'Enter') loginPasswordEl.focus() })
+
+// 退出登录
+btnLogout.addEventListener('click', () => {
+  logout()
+  renderUserBar()
+  loadStoryList()
+  showToast('已退出登录')
+})
+
+function showAuthError(msg) {
+  loginErrorEl.textContent = msg
+  loginErrorEl.classList.remove('hidden')
+}
 
 // ─────────────────────────────────────────────────────────
 // 故事库
@@ -73,9 +172,9 @@ async function loadStoryList() {
     libraryCountEl.textContent = `${list.length} 个故事`
 
     if (list.length === 0) {
-      storyListEl.innerHTML = import.meta.env.PROD
-        ? '<div class="story-empty">暂无故事</div>'
-        : '<div class="story-empty">还没有故事，AI 生成第一个吧 ✨</div>'
+      storyListEl.innerHTML = isLoggedIn()
+        ? '<div class="story-empty">还没有故事，AI 生成第一个吧 ✨</div>'
+        : '<div class="story-empty">暂无故事</div>'
       return
     }
 
@@ -93,41 +192,87 @@ function createStoryCard(story) {
   card.className = 'story-card'
   card.dataset.slug = story.slug
 
-  const isBuiltin = story.createdAt === null
-  const badge = isBuiltin ? '内置' : '已保存'
+  const isVip      = story.source === 'vip'
+  const isBuiltin  = story.createdAt === null
+  const badge      = isVip ? '✦ VIP' : (isBuiltin ? '内置' : '已保存')
+  const badgeClass = isVip ? 'story-card-badge story-card-badge-vip' : 'story-card-badge'
 
   card.innerHTML = `
-    <span class="story-card-badge">${badge}</span>
+    <span class="${badgeClass}">${badge}</span>
     <div class="story-card-title">${escapeHtml(story.title)}</div>
     <div class="story-card-desc">${escapeHtml(story.description || '暂无简介')}</div>
+    ${story.author ? `<div class="story-card-author">by ${escapeHtml(story.author)}</div>` : ''}
   `
 
-  card.addEventListener('click', () => playStoryBySlug(story.slug, story.title))
+  card.addEventListener('click', () => {
+    if (isVip) {
+      playVipStory(story.slug, story.title)
+    } else {
+      playStoryBySlug(story.slug, story.title)
+    }
+  })
+
   return card
 }
 
+// 加载内置故事（文件系统）
 async function playStoryBySlug(slug, title) {
   setStatus(`加载《${title}》…`)
-
-  document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = 'none')
-  if (btnGenerate) btnGenerate.disabled = true
+  setCardsDisabled(true)
 
   try {
     const [worldRes, inkJsonRes] = await Promise.all([
       fetch(`${API_BASE}/stories/${slug}.world.json`),
       fetch(`${API_BASE}/stories/${slug}.ink.json`)
     ])
-
     if (!worldRes.ok || !inkJsonRes.ok) throw new Error('故事文件加载失败')
 
     const world   = await worldRes.json()
     const inkJson = await inkJsonRes.json()
 
-    await startGame(world, inkJson)
+    await startGame(world, inkJson, {}, slug)
   } catch (e) {
     setStatus(`❌ ${e.message}`, true)
-    document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
-    if (btnGenerate) btnGenerate.disabled = false
+    setCardsDisabled(false)
+  }
+}
+
+// 加载 VIP 故事（数据库）
+async function playVipStory(slug, title) {
+  if (!isLoggedIn()) {
+    openAuthModal()
+    showToast('请先登录以游玩 VIP 故事')
+    return
+  }
+
+  setStatus(`加载《${title}》…`)
+  setCardsDisabled(true)
+
+  try {
+    const res = await fetch(`${API_BASE}/api/vip/stories/${encodeURIComponent(slug)}`, {
+      headers: { 'Authorization': `Bearer ${getToken()}` }
+    })
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.error || '加载故事失败')
+    }
+
+    const { worldJson, inkJson, inkScript, storyId } = await res.json()
+
+    const apiKey = apiKeyEl?.value.trim() || ''
+    const chapterOptions = apiKey ? {
+      apiKey,
+      currentScript: inkScript || '',
+      devMode: true,
+      slug,
+      isVip: true,
+      storyId
+    } : {}
+
+    await startGame(worldJson, inkJson, chapterOptions, slug)
+  } catch (e) {
+    setStatus(`❌ ${e.message}`, true)
+    setCardsDisabled(false)
   }
 }
 
@@ -135,21 +280,21 @@ async function playStoryBySlug(slug, title) {
 // 启动游戏
 // ─────────────────────────────────────────────────────────
 
-async function startGame(world, inkJson) {
-  if (controller) controller.destroy()
-  controller = new GameController(world, inkJson, gameElements)
+async function startGame(world, inkJson, chapterOptions = {}, slug = '') {
+  _currentSlug = slug
 
-  // 历史面板更新回调
-  controller.onCheckpointUpdate = (checkpoints) => {
-    renderHistoryPanel(checkpoints)
-  }
+  if (controller) controller.destroy()
+  controller = new GameController(world, inkJson, gameElements, chapterOptions)
+
+  controller.onCheckpointUpdate = (checkpoints) => renderHistoryPanel(checkpoints)
+  controller.onChapterStatus    = (msg) => showChapterStatus(msg)
+  controller.onChapterChange    = (chapterNum) => showToast(`✦ 第${chapterNum}章`)
 
   await controller.init()
 
   launchScreen.classList.add('hidden')
   gameScreen.classList.remove('hidden')
 
-  // 重置历史面板
   historyPanel.classList.add('hidden')
   renderHistoryPanel([])
 
@@ -162,28 +307,20 @@ async function startGame(world, inkJson) {
 
 function renderHistoryPanel(checkpoints) {
   if (!historyListEl) return
-
   if (checkpoints.length === 0) {
     historyListEl.innerHTML = '<div class="history-empty">还没有选择记录</div>'
     return
   }
-
   historyListEl.innerHTML = ''
-
   for (const cp of checkpoints) {
-    const item = document.createElement('div')
+    const item     = document.createElement('div')
     const isChosen = cp.chosenIndex >= 0
     item.className = `history-item ${isChosen ? 'chosen' : ''}`
 
-    // 截断上下文文本
-    const ctxText = truncate(cp.contextText, 28)
-
-    // 选项列表
+    const ctxText     = truncate(cp.contextText, 28)
     const choicesHtml = cp.choices.map((c, i) => {
       const isSel = i === cp.chosenIndex
-      const cls   = isChosen
-        ? (isSel ? 'selected' : '')
-        : 'pending'
+      const cls   = isChosen ? (isSel ? 'selected' : '') : 'pending'
       return `<div class="history-choice-opt ${cls}">${isSel ? '▶ ' : ''}${escapeHtml(truncate(c.text, 26))}</div>`
     }).join('')
 
@@ -197,19 +334,14 @@ function renderHistoryPanel(checkpoints) {
         </div>
       </div>
     `
-
-    // 已做出选择的节点可以回溯
     if (isChosen) {
       item.addEventListener('click', () => {
         historyPanel.classList.add('hidden')
         controller?.rewindTo(cp.id)
       })
     }
-
     historyListEl.appendChild(item)
   }
-
-  // 滚动到底部，显示最新节点
   historyListEl.scrollTop = historyListEl.scrollHeight
 }
 
@@ -217,66 +349,56 @@ function renderHistoryPanel(checkpoints) {
 // 事件绑定
 // ─────────────────────────────────────────────────────────
 
-// 历史面板开关
-btnHistory.addEventListener('click', () => {
-  historyPanel.classList.toggle('hidden')
-})
-btnHistoryClose.addEventListener('click', () => {
-  historyPanel.classList.add('hidden')
-})
+btnHistory.addEventListener('click', () => historyPanel.classList.toggle('hidden'))
+btnHistoryClose.addEventListener('click', () => historyPanel.classList.add('hidden'))
 
-// AI 生成（仅 dev 环境注册，懒加载模块避免顶层 await）
-if (!import.meta.env.PROD && btnGenerate) {
-  btnGenerate.addEventListener('click', async () => {
-    const prompt = storyPromptEl.value.trim()
-    const apiKey = apiKeyEl.value.trim()
-
-    if (!prompt) { setStatus('❌ 请输入故事设定', true); return }
-    if (!apiKey) { setStatus('❌ 请输入智谱 API Key', true); return }
-
-    btnGenerate.disabled = true
-    document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = 'none')
-
+// 存档：VIP 云端，游客本地
+btnSave.addEventListener('click', async () => {
+  if (!controller) return
+  if (isLoggedIn() && _currentSlug) {
+    const saveData = JSON.parse(controller.save())
     try {
-      const { generateStory } = await import('./ai/generate.js')
-      const { worldJson, inkJson, slug } = await generateStory(
-        prompt,
-        apiKey,
-        (msg) => setStatus(msg)
-      )
-
-      if (inkJson) {
-        await loadStoryList()
-        await startGame(worldJson, inkJson)
-      } else {
-        setStatus('编译中（不保存）…')
-        const compileRes = await fetch('/api/compile-ink', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ source: worldJson.story?.inkScript || '' })
-        })
-        if (!compileRes.ok) throw new Error('Ink 编译失败，请重试')
-        const fallbackJson = await compileRes.json()
-        await startGame(worldJson, fallbackJson)
-      }
-    } catch (e) {
-      setStatus(`❌ ${e.message}`, true)
-      btnGenerate.disabled = false
-      document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
-    }
-  })
-}
-
-// 存档
-btnSave.addEventListener('click', () => {
-  if (!controller) return
-  localStorage.setItem('vn_save', controller.save())
-  showToast('已存档 ✓')
+      const res = await fetch(`${API_BASE}/api/vip/save`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${getToken()}`
+        },
+        body: JSON.stringify({ slug: _currentSlug, ...saveData })
+      })
+      if (res.ok) { showToast('已云端存档 ☁️✓'); return }
+    } catch { /* 降级本地 */ }
+    localStorage.setItem('vn_save', controller.save())
+    showToast('云端存档失败，已本地存档')
+  } else {
+    localStorage.setItem('vn_save', controller.save())
+    showToast('已存档 ✓')
+  }
 })
 
-// 读档
-btnLoad.addEventListener('click', () => {
+// 读档：VIP 优先云端，游客读本地
+btnLoad.addEventListener('click', async () => {
   if (!controller) return
+  if (isLoggedIn() && _currentSlug) {
+    try {
+      const res = await fetch(`${API_BASE}/api/vip/load/${encodeURIComponent(_currentSlug)}`, {
+        headers: { 'Authorization': `Bearer ${getToken()}` }
+      })
+      if (res.ok) {
+        const saveData = await res.json()
+        controller.load(JSON.stringify({
+          inkState:      saveData.inkState,
+          checkpoints:   saveData.checkpoints,
+          lastScene:     saveData.lastScene,
+          lastText:      saveData.lastText,
+          idSeq:         saveData.idSeq,
+          currentScript: saveData.currentScript
+        }))
+        showToast('已读取云端存档 ☁️')
+        return
+      }
+    } catch { /* 降级本地 */ }
+  }
   const state = localStorage.getItem('vn_save')
   if (!state) { showToast('没有存档'); return }
   controller.load(state)
@@ -302,17 +424,20 @@ btnBackLaunch.addEventListener('click', () => {
   isAutoPlay = false
   clearTimeout(autoPlayTimer)
   if (controller) { controller.destroy(); controller = null }
+  _currentSlug = null
 
   historyPanel.classList.add('hidden')
   gameScreen.classList.add('hidden')
   launchScreen.classList.remove('hidden')
   generateStatus?.classList.add('hidden')
-  if (btnGenerate) btnGenerate.disabled = false
-  document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
+  setCardsDisabled(false)
+
+  if (_chapterStatusEl) { _chapterStatusEl.remove(); _chapterStatusEl = null }
+  clearTimeout(_chapterStatusTimer)
 
   gameElements.background.style.backgroundImage = ''
   gameElements.speakerName.textContent = ''
-  gameElements.dialogText.textContent = ''
+  gameElements.dialogText.textContent  = ''
   gameElements.choiceContainer.innerHTML = ''
   for (const slot of Object.values(gameElements.characters)) {
     slot.style.opacity = '0'
@@ -322,9 +447,85 @@ btnBackLaunch.addEventListener('click', () => {
   loadStoryList()
 })
 
+// AI 生成（VIP 专属，DOM 层面已通过 ai-section hidden 控制可见性）
+if (btnGenerate) {
+  btnGenerate.addEventListener('click', async () => {
+    if (!isLoggedIn()) { openAuthModal(); return }
+
+    const prompt = storyPromptEl.value.trim()
+    const apiKey = apiKeyEl.value.trim()
+
+    if (!prompt) { setStatus('❌ 请输入故事设定', true); return }
+    if (!apiKey)  { setStatus('❌ 请输入智谱 API Key', true); return }
+
+    btnGenerate.disabled = true
+    setCardsDisabled(true)
+
+    try {
+      const { generateStory } = await import('./ai/generate.js')
+      const { worldJson, inkScript, inkJson, slug } = await generateStory(
+        prompt, apiKey, (msg) => setStatus(msg)
+      )
+
+      // VIP 云端持久化
+      let finalSlug = slug
+      try {
+        const saveRes = await fetch(`${API_BASE}/api/vip/save-story`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${getToken()}`
+          },
+          body: JSON.stringify({ worldJson, inkScript, inkJson: inkJson ? JSON.stringify(inkJson) : null, slug })
+        })
+        if (saveRes.ok) {
+          const saveData = await saveRes.json()
+          finalSlug = saveData.slug || slug
+        }
+      } catch (e) {
+        console.warn('[main] VIP 存故事失败:', e.message)
+      }
+
+      const chapterOptions = {
+        apiKey,
+        currentScript: inkScript || worldJson.story?.inkScript || '',
+        devMode: true,
+        slug: finalSlug,
+        isVip: true
+      }
+
+      if (inkJson) {
+        await loadStoryList()
+        await startGame(worldJson, inkJson, chapterOptions, finalSlug)
+      } else {
+        setStatus('编译中（不保存）…')
+        const compileRes = await fetch(`${API_BASE}/api/compile-ink`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: chapterOptions.currentScript })
+        })
+        if (!compileRes.ok) throw new Error('Ink 编译失败，请重试')
+        const fallbackJson = await compileRes.json()
+        await startGame(worldJson, fallbackJson, chapterOptions, finalSlug)
+      }
+    } catch (e) {
+      setStatus(`❌ ${e.message}`, true)
+      btnGenerate.disabled = false
+      setCardsDisabled(false)
+    }
+  })
+}
+
 // ─────────────────────────────────────────────────────────
 // 工具函数
 // ─────────────────────────────────────────────────────────
+
+function setCardsDisabled(disabled) {
+  document.querySelectorAll('.story-card').forEach(c => {
+    c.style.pointerEvents = disabled ? 'none' : ''
+  })
+  if (btnGenerate) btnGenerate.disabled = disabled
+}
 
 function setStatus(msg, isError = false) {
   if (!generateStatus) return
@@ -350,12 +551,35 @@ function showToast(msg) {
   setTimeout(() => toast.remove(), 1800)
 }
 
+let _chapterStatusEl    = null
+let _chapterStatusTimer = null
+
+function showChapterStatus(msg) {
+  if (!_chapterStatusEl) {
+    _chapterStatusEl = document.createElement('div')
+    _chapterStatusEl.style.cssText = `
+      position:fixed;bottom:1.2rem;right:1.2rem;
+      background:rgba(10,10,30,0.82);color:#a0c8ff;
+      padding:0.35rem 1rem;border-radius:8px;
+      border:1px solid rgba(100,160,255,0.25);
+      font-family:var(--font-ui,sans-serif);font-size:0.75rem;
+      z-index:980;transition:opacity 0.4s;pointer-events:none;
+      max-width:220px;
+    `
+    document.body.appendChild(_chapterStatusEl)
+  }
+  _chapterStatusEl.textContent = msg
+  _chapterStatusEl.style.opacity = '1'
+  clearTimeout(_chapterStatusTimer)
+  _chapterStatusTimer = setTimeout(() => {
+    if (_chapterStatusEl) _chapterStatusEl.style.opacity = '0'
+  }, 5000)
+}
+
 function escapeHtml(str) {
   return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 }
 
 function truncate(str, maxLen) {
@@ -368,4 +592,10 @@ function truncate(str, maxLen) {
 // 初始化
 // ─────────────────────────────────────────────────────────
 
-loadStoryList()
+async function init() {
+  if (isLoggedIn()) await verifySession()
+  renderUserBar()
+  loadStoryList()
+}
+
+init()

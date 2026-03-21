@@ -1,0 +1,75 @@
+{
+  "meta": {
+    "title": "植物大战僵尸：后院危机",
+    "author": "PVZ_Fan",
+    "description": "疯狂戴夫召唤植物战士抵御僵尸入侵。",
+    "startScene": "scene_day",
+    "bgm": "bgm_grasswalk",
+    "totalChapters": 4
+  },
+  "characters": [
+    {
+      "name": "豌豆射手",
+      "color": "#7CFC00",
+      "description": "坚实的防线基石"
+    },
+    {
+      "name": "向日葵",
+      "color": "#FFD700",
+      "description": "生产阳光的动力"
+    },
+    {
+      "name": "疯狂戴夫",
+      "color": "#FF8C00",
+      "description": "古怪的植物学家"
+    },
+    {
+      "name": "僵尸博士",
+      "color": "#B22222",
+      "description": "邪恶的幕后黑手"
+    }
+  ],
+  "scenes": {
+    "scene_day": {
+      "background": "bg_lawn_day",
+      "bgm": "bgm_grasswalk"
+    },
+    "scene_night": {
+      "background": "bg_lawn_night",
+      "bgm": "bgm_moongrains"
+    },
+    "scene_roof": {
+      "background": "bg_roof",
+      "bgm": "bgm_grasswalk"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_lawn_day": "https://images.unsplash.com/photo-1416879595882-3373a0480b5b?w=1280&q=80",
+      "bg_lawn_night": "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1280&q=80",
+      "bg_roof": "https://images.unsplash.com/photo-1534237710431-e2fc698436d0?w=1280&q=80"
+    },
+    "sprites": {
+      "peashooter": {
+        "normal": "assets/sprites/peashooter_normal.png"
+      },
+      "sunflower": {
+        "normal": "assets/sprites/sunflower_normal.png"
+      },
+      "crazy_dave": {
+        "normal": "assets/sprites/crazy_dave_normal.png"
+      },
+      "dr_zomboss": {
+        "normal": "assets/sprites/dr_zomboss_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_grasswalk": "assets/audio/grasswalk.mp3",
+      "bgm_moongrains": "assets/audio/moongrains.mp3",
+      "sfx_chomp": "assets/audio/chomp.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: scene_day\n阳光猛烈地炙烤着大地，邻居家的草坪上空无一人，只有那种令人不安的死寂。\n\n# character: 0 panic left\n疯狂戴夫：邻居！快醒醒！那些家伙……那些贪婪的步行者来了！\n\n我：戴夫？你在说什么？什么步行者？\n\n# character: 1 groan right\n旁白：篱笆外，一个衣衫褴褛的身影摇摇晃晃地出现，喉咙里发出低沉的嘶吼。\n\n疯狂戴夫：没时间解释了！拿着这个，这是我们需要的一切！\n\n# character: 2 normal center\n旁白：戴夫塞给我一包发光的种子，地上的一株嫩芽似乎正在回应我的呼唤。\n\n# chapter_end: 2\n* [种下豌豆射手反击] -> choice_fight\n* [躲进屋里锁上门] -> choice_hide\n\n=== choice_fight ===\n我：既然是你的发明，希望能派上用场！\n\n旁白：我颤抖着将种子埋入土中，泥土瞬间炸裂，一株豌豆射手破土而出。\n\n# scene: scene_night\n旁白：绿色的豌豆像子弹一样射出，精准地击倒了第一个入侵者。\n-> ch1_end\n=== choice_hide ===\n我：这太疯狂了！我要进屋报警！\n\n# scene: scene_roof\n旁白：我冲进屋子死死锁上大门，心脏剧烈跳动。\n\n# character: 1 pound right\n旁白：但那沉重的撞击声已经响起，玻璃窗上出现了一道道裂痕。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

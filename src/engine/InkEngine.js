@@ -33,6 +33,10 @@ function parseTag(tag) {
       return { type: 'sfx', key: value }
     case 'effect':
       return { type: 'effect', name: value }
+    case 'chapter_end': {
+      const nextNum = parseInt(value, 10)
+      return { type: 'chapter_end', nextChapterNum: isNaN(nextNum) ? 2 : nextNum }
+    }
     default:
       return { type: 'unknown', raw: tag }
   }

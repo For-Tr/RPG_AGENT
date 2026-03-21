@@ -751,3 +751,218 @@ html, body {
 
 /* 工具类 */
 .hidden { display: none !important; }
+
+/* ─────────────────────────────────────────
+   用户栏（启动画面顶部）
+───────────────────────────────────────── */
+
+.user-bar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  min-height: 2rem;
+  margin-bottom: 0.6rem;
+}
+
+.user-bar-guest,
+.user-bar-logged {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+}
+
+.user-bar-tip {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.btn-text {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  color: var(--accent);
+  padding: 0.2rem 0.5rem;
+  border-radius: 6px;
+  transition: background 0.15s;
+}
+
+.btn-text:hover {
+  background: rgba(126, 207, 255, 0.1);
+}
+
+.btn-text-dim {
+  color: var(--text-dim);
+  font-size: 0.75rem;
+}
+
+.btn-text-dim:hover {
+  background: rgba(255,255,255,0.06);
+}
+
+.user-avatar {
+  font-size: 1rem;
+}
+
+.user-name {
+  color: var(--text-primary);
+  font-weight: 600;
+  max-width: 120px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vip-badge {
+  font-size: 0.65rem;
+  font-family: var(--font-ui);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.1rem 0.45rem;
+  border-radius: 20px;
+  background: linear-gradient(135deg, rgba(255,200,80,0.2), rgba(255,150,50,0.15));
+  color: #ffcc66;
+  border: 1px solid rgba(255,200,80,0.35);
+}
+
+/* ─────────────────────────────────────────
+   VIP AI 生成区（未登录时隐藏）
+───────────────────────────────────────── */
+
+.ai-section {
+  /* 与之前的 ai-divider + ai-form 布局一致，无需额外样式 */
+}
+
+/* ─────────────────────────────────────────
+   认证弹窗
+───────────────────────────────────────── */
+
+.auth-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.65);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 500;
+  backdrop-filter: blur(4px);
+}
+
+.auth-modal-box {
+  width: min(400px, 92vw);
+  background: rgba(8, 12, 28, 0.98);
+  border: 1px solid var(--border-glow);
+  border-radius: 14px;
+  box-shadow: 0 0 60px rgba(80, 120, 255, 0.2);
+  overflow: hidden;
+  animation: authSlideIn 0.2s ease;
+}
+
+@keyframes authSlideIn {
+  from { opacity: 0; transform: translateY(-16px) scale(0.97); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+.auth-tabs {
+  display: flex;
+  align-items: center;
+  background: rgba(255,255,255,0.03);
+  border-bottom: 1px solid rgba(120,160,255,0.12);
+  padding: 0 0.8rem 0 1.2rem;
+  gap: 0;
+  min-height: 3rem;
+}
+
+.auth-tab-title {
+  flex: 1;
+  font-family: var(--font-ui);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--accent);
+  letter-spacing: 0.03em;
+}
+
+.auth-modal-close {
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: var(--text-dim);
+  font-size: 0.9rem;
+  padding: 0.5rem 0.6rem;
+  border-radius: 6px;
+  margin-left: auto;
+  transition: all 0.15s;
+  line-height: 1;
+}
+
+.auth-modal-close:hover {
+  background: rgba(255,255,255,0.08);
+  color: var(--text-primary);
+}
+
+.auth-panel {
+  padding: 1.5rem 1.8rem 1.8rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.auth-submit {
+  width: 100%;
+  margin-top: 0.3rem;
+}
+
+.auth-hint {
+  text-align: center;
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  color: var(--text-dim);
+}
+
+.auth-hint-inline {
+  font-size: 0.72rem;
+  color: var(--text-dim);
+  font-weight: 400;
+}
+
+.auth-link {
+  color: var(--accent);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.auth-link:hover {
+  color: var(--accent-hover);
+}
+
+.auth-error {
+  font-family: var(--font-ui);
+  font-size: 0.8rem;
+  color: #ff7777;
+  background: rgba(255,80,80,0.08);
+  border: 1px solid rgba(255,80,80,0.2);
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+}
+
+/* ─────────────────────────────────────────
+   故事卡片：VIP 标识
+───────────────────────────────────────── */
+
+.story-card-badge-vip {
+  background: linear-gradient(135deg, rgba(255,200,80,0.18), rgba(255,150,50,0.12));
+  color: #ffcc66;
+  border-color: rgba(255,200,80,0.3);
+}
+
+.story-card-author {
+  font-size: 0.7rem;
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  margin-top: 0.2rem;
+  opacity: 0.7;
+}

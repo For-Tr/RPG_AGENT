@@ -1,0 +1,69 @@
+{
+  "meta": {
+    "title": "霓虹断路",
+    "author": "CyberConfig",
+    "description": "在被数据淹没的废土中寻找最后的人性火花。",
+    "startScene": "0",
+    "bgm": "bgm_main",
+    "totalChapters": 4
+  },
+  "characters": [
+    {
+      "name": "凯",
+      "color": "#FF4500",
+      "description": "游荡的黑客"
+    },
+    {
+      "name": "艾拉",
+      "color": "#FFD700",
+      "description": "机械义体医生"
+    },
+    {
+      "name": "雷克斯",
+      "color": "#FF6347",
+      "description": "公司特工"
+    }
+  ],
+  "scenes": [
+    {
+      "key": "rainy_street",
+      "background": "bg_neon_city",
+      "bgm": "bgm_main"
+    },
+    {
+      "key": "underground_lab",
+      "background": "bg_tech_room",
+      "bgm": "bgm_tense"
+    },
+    {
+      "key": "rooftop",
+      "background": "bg_skyline",
+      "bgm": "bgm_main"
+    }
+  ],
+  "assets": {
+    "backgrounds": {
+      "bg_neon_city": "https://images.unsplash.com/photo-1545486332-9e0999c535b2?w=1280&q=80",
+      "bg_tech_room": "https://images.unsplash.com/photo-1550751827-4bd374c3f58b?w=1280&q=80",
+      "bg_skyline": "https://images.unsplash.com/photo-1517935956769-2904715a1e99?w=1280&q=80"
+    },
+    "sprites": {
+      "kai": {
+        "normal": "assets/sprites/kai_normal.png"
+      },
+      "ella": {
+        "normal": "assets/sprites/ella_normal.png"
+      },
+      "rex": {
+        "normal": "assets/sprites/rex_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_main": "assets/audio/cyber_rain.mp3",
+      "bgm_tense": "assets/audio/digital_pulse.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: 0\n霓虹灯在积水中破碎成斑斓的光点，酸雨无情地冲刷着新九龙城的钢铁脊梁。\n# character: 0 neutral center\nKai：又是漫长的一夜。\n我揉了揉有些发胀的太阳穴，义眼在夜视模式下闪烁着微弱的蓝光。\n# character: 1 serious right\n耳后的神经接口突然传来一阵刺痛，一条加密信道强行接入。\nVector：好久不见，Kai。听说你最近手头有点紧？\nVector：我这儿有个活，目标是在荒坂塔的眼皮底下拿一块原型芯片。\n# chapter_end: 2\n* [答应下来] -> accept_job\n* [询问详情] -> ask_detail\n\n=== accept_job ===\n# character: 0 smirk center\nKai：只要信用点到位，我甚至可以去炸议会大厅。\nVector：哼，我就喜欢你这种亡命徒的劲头。\nVector：定金已经打入你的加密账户，详情发给你了。 -> ch1_end\n\n=== ask_detail ===\n# character: 0 serious center\nKai：荒坂塔的防御系统是军用级的，你最好没在坑我。\nVector：放心，我会给你搞到最高权限的伪造ID。\nVector：但这机会只有一次，接还是不接？ -> ch1_end\n\n=== ch1_end ===\n-> DONE"
+  }
+}

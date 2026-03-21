@@ -17,8 +17,11 @@
     "build:prod": "npm run compile-ink && VITE_BASE=/mvp/ vite build"
   },
   "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "better-sqlite3": "^12.8.0",
     "express": "^4.22.1",
-    "inkjs": "^2.3.0"
+    "inkjs": "^2.3.0",
+    "jsonwebtoken": "^9.0.3"
   },
   "devDependencies": {
     "js-yaml": "^4.1.0",

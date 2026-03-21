@@ -8,9 +8,52 @@
 </head>
 <body>
 
-  <!-- 启动画面 -->
+  <!-- ══ 认证弹窗 ══════════════════════════════════════════ -->
+  <div id="auth-modal" class="auth-modal hidden">
+    <div class="auth-modal-box">
+      <!-- 标题栏 -->
+      <div class="auth-tabs">
+        <span class="auth-tab-title">VIP 登录</span>
+        <button class="auth-modal-close" id="auth-modal-close" title="关闭">✕</button>
+      </div>
+
+      <!-- 登录面板 -->
+      <div class="auth-panel" id="auth-panel-login">
+        <div class="form-group">
+          <label>用户名</label>
+          <input type="text" id="auth-login-username" placeholder="请输入用户名" autocomplete="username" />
+        </div>
+        <div class="form-group">
+          <label>密码</label>
+          <input type="password" id="auth-login-password" placeholder="请输入密码" autocomplete="current-password" />
+        </div>
+        <div id="auth-login-error" class="auth-error hidden"></div>
+        <button class="btn btn-primary auth-submit" id="btn-auth-login">登录</button>
+        <p class="auth-hint">账号由管理员分配，如需开通请联系管理员</p>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ 启动画面 ══════════════════════════════════════════ -->
   <div id="launch-screen" class="launch-screen">
     <div class="launch-inner">
+
+      <!-- 顶部用户栏 -->
+      <div class="user-bar" id="user-bar">
+        <!-- 未登录状态（JS 控制显示） -->
+        <div class="user-bar-guest" id="user-bar-guest">
+          <span class="user-bar-tip">VIP 可使用 AI 生成功能</span>
+          <button class="btn-text" id="btn-open-login">登录 / 注册</button>
+        </div>
+        <!-- 已登录状态 -->
+        <div class="user-bar-logged hidden" id="user-bar-logged">
+          <span class="user-avatar" id="user-avatar">👤</span>
+          <span class="user-name" id="user-name"></span>
+          <span class="vip-badge">VIP</span>
+          <button class="btn-text btn-text-dim" id="btn-logout">退出</button>
+        </div>
+      </div>
+
       <h1 class="launch-title">视觉小说</h1>
       <p class="launch-subtitle">沉浸式互动故事体验</p>
 
@@ -25,65 +68,59 @@
         </div>
       </div>
 
-      <!-- 分隔线（仅 dev 可见，prod 由 JS 移除） -->
-      <div id="ai-divider" class="divider"><span>或者 AI 生成新故事</span></div>
+      <!-- VIP AI 生成区（JS 控制显示，未登录时隐藏） -->
+      <div id="ai-section" class="ai-section hidden">
+        <div id="ai-divider" class="divider"><span>或者 AI 生成新故事</span></div>
+        <div id="ai-form" class="launch-form">
+          <div class="form-group">
+            <label>输入你的故事设定（世界观、角色、情节）</label>
+            <textarea id="story-prompt" rows="4" placeholder="例如：一个蒸汽朋克风格的世界，主角是一名侦探，在调查神秘失踪案时，发现了关于城市统治者的惊天秘密…"></textarea>
+          </div>
 
-      <!-- 生成表单（仅 dev 可见，prod 由 JS 移除） -->
-      <div id="ai-form" class="launch-form">
-        <div class="form-group">
-          <label>输入你的故事设定（世界观、角色、情节）</label>
-          <textarea id="story-prompt" rows="4" placeholder="例如：一个蒸汽朋克风格的世界，主角是一名侦探，在调查神秘失踪案时，发现了关于城市统治者的惊天秘密…"></textarea>
+          <div class="form-group">
+            <label>智谱 API Key（用于 GLM-5 生成）</label>
+            <input type="password" id="api-key" placeholder="请输入智谱 API Key" />
+          </div>
+
+          <div class="launch-buttons">
+            <button id="btn-generate" class="btn btn-primary">✨ AI 生成并开始</button>
+          </div>
+
+          <div id="generate-status" class="generate-status hidden"></div>
         </div>
-
-        <div class="form-group">
-          <label>智谱 API Key（用于 GLM-5 生成）</label>
-          <input type="password" id="api-key" placeholder="请输入智谱 API Key" />
-        </div>
-
-        <div class="launch-buttons">
-          <button id="btn-generate" class="btn btn-primary">✨ AI 生成并开始</button>
-        </div>
-
-        <div id="generate-status" class="generate-status hidden"></div>
       </div>
+
     </div>
   </div>
 
-  <!-- 游戏主界面 -->
+  <!-- ══ 游戏主界面 ══════════════════════════════════════ -->
   <div id="game-screen" class="game-screen hidden">
 
-    <!-- 背景层 -->
     <div id="background" class="background"></div>
-
-    <!-- 特效遮罩层 -->
     <div id="effect-overlay" class="effect-overlay"></div>
 
-    <!-- 角色立绘层 -->
     <div class="character-layer">
-      <div id="char-left"   class="character char-left"  data-char-id="" data-placeholder=""></div>
-      <div id="char-center" class="character char-center" data-char-id="" data-placeholder=""></div>
-      <div id="char-right"  class="character char-right"  data-char-id="" data-placeholder=""></div>
+      <div id="char-left"   class="character char-left"   data-char-id="" data-placeholder=""></div>
+      <div id="char-center" class="character char-center"  data-char-id="" data-placeholder=""></div>
+      <div id="char-right"  class="character char-right"   data-char-id="" data-placeholder=""></div>
     </div>
 
-    <!-- 对话框 -->
     <div class="dialog-area">
       <div class="dialog-box">
         <div id="speaker-name" class="speaker-name"></div>
-        <div id="dialog-text" class="dialog-text"></div>
+        <div id="dialog-text"  class="dialog-text"></div>
       </div>
       <div id="choice-container" class="choice-container"></div>
     </div>
 
-    <!-- 顶部工具栏 -->
     <div class="toolbar">
-      <button class="toolbar-btn" id="btn-history" title="选择历史">⏱</button>
-      <button class="toolbar-btn" id="btn-save" title="存档">💾</button>
-      <button class="toolbar-btn" id="btn-load" title="读档">📂</button>
-      <button class="toolbar-btn" id="btn-auto" title="自动播放">⏩</button>
+      <button class="toolbar-btn" id="btn-history"     title="选择历史">⏱</button>
+      <button class="toolbar-btn" id="btn-save"        title="存档">💾</button>
+      <button class="toolbar-btn" id="btn-load"        title="读档">📂</button>
+      <button class="toolbar-btn" id="btn-auto"        title="自动播放">⏩</button>
       <button class="toolbar-btn" id="btn-back-launch" title="返回">↩</button>
     </div>
 
-    <!-- 历史轨迹面板（侧边抽屉） -->
     <div id="history-panel" class="history-panel hidden">
       <div class="history-header">
         <span class="history-title">⏱ 选择轨迹</span>

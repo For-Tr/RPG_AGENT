@@ -1,0 +1,70 @@
+{
+  "meta": {
+    "title": "朝闻道",
+    "author": "佚名",
+    "description": "求道者苦旅，朝闻道夕死可矣。",
+    "startScene": "0",
+    "bgm": "bgm_peaceful",
+    "totalChapters": 4
+  },
+  "characters": [
+    {
+      "name": "孔丘",
+      "color": "#FFD700",
+      "description": "儒家至圣先师"
+    },
+    {
+      "name": "老子",
+      "color": "#FF8C00",
+      "description": "道家始祖"
+    },
+    {
+      "name": "颜回",
+      "color": "#FFA07A",
+      "description": "孔子得意门生"
+    }
+  ],
+  "scenes": [
+    {
+      "background": "bg_bamboo",
+      "bgm": "bgm_peaceful",
+      "key": "scene_bamboo_grove"
+    },
+    {
+      "background": "bg_library",
+      "bgm": "bgm_serious",
+      "key": "scene_library"
+    },
+    {
+      "background": "bg_mountain",
+      "bgm": "bgm_epiphany",
+      "key": "scene_mountain_top"
+    }
+  ],
+  "assets": {
+    "backgrounds": {
+      "bg_bamboo": "https://images.unsplash.com/photo-1551524559-8af4e6624178?w=1280&q=80",
+      "bg_library": "https://images.unsplash.com/photo-1524995997946-a1c2e315a42f?w=1280&q=80",
+      "bg_mountain": "https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1280&q=80"
+    },
+    "sprites": {
+      "kong_qiu": {
+        "normal": "assets/sprites/kong_qiu_normal.png"
+      },
+      "lao_zi": {
+        "normal": "assets/sprites/lao_zi_normal.png"
+      },
+      "yan_hui": {
+        "normal": "assets/sprites/yan_hui_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_peaceful": "assets/audio/peaceful.mp3",
+      "bgm_serious": "assets/audio/serious.mp3",
+      "bgm_epiphany": "assets/audio/epiphany.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: 0\n巨大的环形粒子加速器横亘在荒原之上，仿佛那是通往神界的巴别塔。\n这是最后的倒计时。为了这一刻，人类文明的精英们已经等待了半个世纪。\n# character: 0 calm center\n丁仪：坐标已锁定，能级攀升至峰值。\n# character: 1 serious left\n我：一旦启动，真空衰变可能会吞噬整个太阳系。\n丁仪：朝闻道，夕死可矣。为了真理，这点代价……不算什么。\n警报声凄厉地响起，红色的激光束刺破了昏暗的控制室。\n丁仪的手指悬在那红色的启动按钮之上，回头看向我。\n# chapter_end: 2\n* [阻止实验] -> stop_experiment\n* [默许发射] -> allow_launch\n\n=== stop_experiment ===\n# scene: 0\n我冲上前去，一把按住了他颤抖的手。\n我：如果你连人类都没了，谁来见证那个真理？\n丁仪愣住了，眼中狂热的光芒逐渐黯淡，化为深深的悲哀。\n丁仪：你是个合格的政治家，但你永远无法理解物理学家的浪漫。\n-> ch1_end\n=== allow_launch ===\n# scene: 0\n我退后一步，默默地站在了安全线后。\n我：动手吧。如果在毁灭前能看一眼宇宙的终极奥义，死又何妨。\n丁仪露出了孩子般纯真的笑容，重重地按下了按钮。\n那一瞬间，天地间充满了白光。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}
