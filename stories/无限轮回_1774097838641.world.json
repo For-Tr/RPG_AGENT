@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "title": "无限轮回",
+    "author": "系统",
+    "description": "被选中者在无限世界中挣扎求生",
+    "startScene": "void",
+    "bgm": "bgm_void"
+  },
+  "characters": {
+    "player": {
+      "name": "陈默",
+      "color": "#E8941A",
+      "description": "冷静的求生者"
+    },
+    "system": {
+      "name": "系统",
+      "color": "#FF3B3B",
+      "description": "冰冷的规则执行者"
+    },
+    "lin": {
+      "name": "林夕",
+      "color": "#FF6B9D",
+      "description": "神秘的资深玩家"
+    }
+  },
+  "scenes": {
+    "void": {
+      "background": "void_space",
+      "bgm": "bgm_void"
+    },
+    "lobby": {
+      "background": "lobby",
+      "bgm": "bgm_tension"
+    },
+    "horror_school": {
+      "background": "school_corridor",
+      "bgm": "bgm_horror"
+    },
+    "survival_game": {
+      "background": "game_arena",
+      "bgm": "bgm_battle"
+    },
+    "sci-fi_station": {
+      "background": "space_station",
+      "bgm": "bgm_sci"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "void_space": "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=1280&q=80",
+      "lobby": "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=1280&q=80",
+      "school_corridor": "https://images.unsplash.com/photo-1580582932707-520aed937b7b?w=1280&q=80",
+      "game_arena": "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=1280&q=80",
+      "space_station": "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1280&q=80"
+    },
+    "sprites": {
+      "player": {
+        "normal": "assets/sprites/player_normal.png"
+      },
+      "system": {
+        "normal": "assets/sprites/system_normal.png"
+      },
+      "lin": {
+        "normal": "assets/sprites/lin_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_void": "assets/audio/bgm_void.mp3",
+      "bgm_tension": "assets/audio/bgm_tension.mp3",
+      "bgm_horror": "assets/audio/bgm_horror.mp3",
+      "bgm_battle": "assets/audio/bgm_battle.mp3",
+      "bgm_sci": "assets/audio/bgm_sci.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: void\n意识像沉入深海般窒息，再次醒来时，我躺在一间破旧的教室里。\n窗外是诡异的猩红血月，黑板上用鲜血写着潦草的大字：【游戏一：沉默的羔羊】。\n\n# character: player neutral center\n系统音：欢迎来到无限炼狱。各位玩家，请保持安静，任何超过30分贝的声音都将导致爆头。\n\n# character: system panic left\n陌生少年：这……这是哪里？救命！我不玩了！\n少年崩溃地大喊大叫，试图冲出教室大门。\n\n# scene: lobby\n砰！\n一声枪响，少年的头颅像西瓜一样炸开，无头的尸体倒在血泊中。\n\n# character: lin calm right\n神秘少女：啧，真是个笨蛋。喂，那边的家伙，不想死的话就别出声。\n\n我屏住呼吸，看向少女。她正用眼神示意我看向讲台上的那个诡异木盒。\n\n# chapter_end: 2\n* [悄悄爬向木盒] -> choice_box\n* [向少女打手势询问] -> choice_girl\n\n=== choice_box ===\n我压低身体，在这个充满死亡气息的房间地板上缓慢蠕动。\n# scene: horror_school\n手指触碰到冰冷的木盒，上面刻着【求生之门】。\n神秘少女：别乱动机关！那是……\n咔哒一声，我无意中触发了开关。\n-> ch1_end\n=== choice_girl ===\n我努力克制住颤抖的双手，比划了一个怎么办的手势。\n# character: lin smile right\n神秘少女：算你识相。听着，那个盒子的密码是死字的笔画数。\n我看向黑板上血淋淋的字迹，心脏狂跳。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

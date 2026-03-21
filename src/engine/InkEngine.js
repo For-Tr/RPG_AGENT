@@ -37,6 +37,16 @@ function parseTag(tag) {
       const nextNum = parseInt(value, 10)
       return { type: 'chapter_end', nextChapterNum: isNaN(nextNum) ? 2 : nextNum }
     }
+    case 'game': {
+      // # game: battle_forest [difficulty=hard reward=sword]
+      const [gameId, ...paramParts] = value.split(/\s+/)
+      const params = {}
+      for (const part of paramParts) {
+        const [k, v] = part.split('=')
+        if (k) params[k] = v ?? true
+      }
+      return { type: 'game', gameId, params }
+    }
     default:
       return { type: 'unknown', raw: tag }
   }
@@ -77,6 +87,12 @@ export class InkEngine {
           text = trimmed
           break
         }
+
+        // game tag 附着在空文本行上，必须立即 break 暴露给 GameController
+        // 否则 while 循环会跳过这一帧，导致战斗场景永远不触发
+        if (currentTags.some(t => t.type === 'game')) {
+          break
+        }
       }
 
       return { text, tags, choices: this.choices, isEnd: false }
@@ -96,6 +112,19 @@ export class InkEngine {
   getVariable(name) {
     return this._story.variablesState[name]
   }
+
+  /** 写入 Ink 变量（用于游戏结果回写） */
+  setVariable(name, value) {
+    this._story.variablesState[name] = value
+  }
+
+  /** 暂停推进（游戏场景占据期间使用） */
+  pause() { this._paused = true }
+
+  /** 恢复推进 */
+  resume() { this._paused = false }
+
+  get isPaused() { return !!this._paused }
 
   /** 快照当前完整状态（JSON 字符串） */
   snapshot() {

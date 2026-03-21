@@ -26,12 +26,12 @@
 const WORLD_PROMPT = `你是视觉小说引擎的配置生成器。根据故事设定，输出一个紧凑的 world.json。
 
 要求：
-- meta: title, author, description(一句话), startScene(第一个场景key), bgm(第一个音频key), totalChapters(3~5的整数)
-- characters: 最多4个角色，每个角色：name, color(hex暖色), description(10字内)
-- scenes: 2~4个场景，每个场景：background(key), bgm(key)
+- meta: title, author, description(一句话), startScene(第一个场景key), bgm(第一个音频key)（不要写 totalChapters 字段，故事自由延伸）
+- characters: 根据故事需要设置角色，每个角色：name, color(hex暖色), description(10字内)
+- scenes: 根据故事需要设置场景，每个场景：background(key), bgm(key)
 - assets.backgrounds: 每个background key → 真实Unsplash URL（https://images.unsplash.com/photo-数字?w=1280&q=80）
 - assets.sprites: 每个角色key → { normal: "assets/sprites/角色_normal.png" }
-- assets.audio: 2~3个音频key → 占位路径
+- assets.audio: 根据场景数量配置音频key → 占位路径
 
 只输出 JSON，不要任何说明文字。`
 
@@ -62,41 +62,77 @@ const CH1_PROMPT = `你是视觉小说编剧。根据故事设定，生成第1�
 // Prompt：后续章节生成
 // ─────────────────────────────────────────────────────────
 
-function buildChapterPrompt(chapterNum, worldJson, prevSummary, choiceMade) {
-  const totalChapters = worldJson.meta?.totalChapters || 4
-  const isLast = chapterNum >= totalChapters
+function buildChapterPrompt(chapterNum, worldJson, prevSummary, choiceMade, storyHistory) {
+  // 只有 world.json 里明确设置了 totalChapters 才触发最终章逻辑
+  // 未设置则故事永远续写，没有硬性上限
+  const totalChapters = worldJson.meta?.totalChapters
+  const isLast = !!(totalChapters && chapterNum >= totalChapters)
 
-  return `你是一个专业的视觉小说编剧。正在为视觉小说《${worldJson.meta?.title || '未命名'}》生成第${chapterNum}章。
+  // 构建剧情历史链（最近 6 章，防止 prompt 过长）
+  const recentHistory = (storyHistory || []).slice(-6)
+  const historyText = recentHistory.length > 0
+    ? recentHistory.map(h =>
+        `第${h.chapterNum}章末：${h.contextText ? `【尾台：${h.contextText}】` : ''}玩家选择了「${h.choiceText}」`
+      ).join('\n')
+    : '（这是第一次章节切换）'
+
+  return `你是一个专业的视觉小说编剧。正在为视觉小说《${worldJson.meta?.title || '未命名'}》续写第${chapterNum}章。
 
 【故事世界观】
 角色：${Object.entries(worldJson.characters || {}).map(([k, v]) => `${v.name}(${k})`).join('、')}
 场景：${Object.keys(worldJson.scenes || {}).join('、')}
 
-【上一章结局】
-${prevSummary}
+【剧情历史（按时间顺序）】
+${historyText}
 
-【玩家的选择】
-${choiceMade}
+【本章起点：上一章末尾玩家选择了「${choiceMade}」】
+上一章最后一句话：${prevSummary || '（暂无）'}
 
-【本章要求】
-- 本章编号：${chapterNum}，共预计 ${totalChapters} 章
-- ${isLast ? '这是最终章，需要给出有意义的结局，以 -> END 结尾' : `章末以一个关键抉择收尾，tag 写 # chapter_end: ${chapterNum + 1}`}
-- 场景切换用 tag：# scene: scene_id（使用已有场景 id）
-- 角色出现用 tag：# character: 角色id 表情 位置
-- 对话格式：角色名：台词内容（不加引号）
-- 旁白直接写文字
-- 选项格式：* [选项文字] -> 目标节点
-- 变量操作用 ~ 赋值
+【核心要求】
+1. 必须完全基于上面的历史链和当前选择向前推进剧情，禁止回到已经发生过的场景或重复已有选择
+2. 本章开头直接展示「${choiceMade}」这个选择的直接后果和新发展
+3. ${isLast ? '这是最终章，给出有意义的结局' : `章末制造新的关键冲突，tag 写 # chapter_end: ${chapterNum + 1}`}
+4. 场景切换用 tag：# scene: scene_id（使用已有场景 id）
+5. 角色出现用 tag：# character: 角色id 表情 位置
+6. 对话格式：角色名：台词（不加引号），旁白直接写
+7. 选项格式：* [选项文字] -> 目标节点
+8. 【可选】战斗/游戏场景 tag（方案B：AI动态生成Phaser场景）
+   格式：# game: <gameId> [参数键值对...]
+   参数说明：
+   - difficulty=easy|normal|hard      难度
+   - reward=<标识>                    胜利奖励（如 keycard、sword、evidence）
+   - enemy=<描述>                     敌人描述文字（供AI生成场景时用，如 "黑衣守卫队长"）
+   - sceneDesc=<描述>                 当前场景氛围（如 "深夜赛博朋克仓库"）
+   - theme=<关键词>                   美术风格（如 "cyberpunk"、"fantasy"、"horror"）
+
+   重要：enemy 和 sceneDesc 越具体，AI 生成的场景越贴合剧情，必须根据当前剧情内容填写！
+
+   战斗结束后 Ink 变量 game_result 会被设为 "win" 或 "lose"，用 {} 语法引用：
+   { game_result == "win":
+       角色名：你赢了！
+   - else:
+       角色名：你输了…
+   }
+
+   示例：
+     守卫拦住了去路，双方剑拔弩张。
+     # game: battle difficulty=hard reward=keycard enemy=黑衣守卫队长 sceneDesc=深夜赛博朋克仓库 theme=cyberpunk noir
+     { game_result == "win":
+         # character: lingxiao normal center
+         凌霄蹲下，从守卫口袋摸出了门禁卡。
+     - else:
+         凌霄捂着伤口，不得不暂时撤退。
+     }
 
 【输出格式】
-只输出本章 Ink 片段，不要任何其他文字，不要外层 JSON 包裹。
-片段必须以 === ch${chapterNum}_start === 开头，以 === ch${chapterNum}_end === 结尾（空节点）。
+只输出本章 Ink 片段，不要任何说明文字。
+片段必须以 === ch${chapterNum}_start === 开头，以 === ch${chapterNum}_end === 结尾。
 ${isLast ? '最后一行是 -> END，不需要 ch_end 节点和 chapter_end tag。' : `各分支最后一行都必须是 -> ch${chapterNum}_end`}
 
 示例格式：
 === ch${chapterNum}_start ===
 # scene: 某场景
-旁白文字
+旁白（直接展示上一章选择的后果）
 角色名：台词
 
 # chapter_end: ${chapterNum + 1}
@@ -109,7 +145,7 @@ ${isLast ? '最后一行是 -> END，不需要 ch_end 节点和 chapter_end tag�
 -> ch${chapterNum}_end
 
 === ${chapterNum}b ===
-角色名：台词  
+角色名：台词
 -> ch${chapterNum}_end
 
 === ch${chapterNum}_end ===
@@ -125,6 +161,26 @@ function sanitizeChapterScript(script) {
     // 去掉 AI 有时加的 markdown 代码块标记
     .replace(/^```[\w]*\n?/gm, '')
     .replace(/^```$/gm, '')
+    // ── 修复 0：~ if / ~ else / ~ endif → Ink 正确的条件块语法 ─
+    // LLM 经常生成 C 风格的 ~ if ... ~ else ... ~ endif，但 Ink 不支持这种写法
+    // 正确写法是 { condition:\n  ...\n- else:\n  ...\n}
+    // 简单转换：把整段 ~ if ... ~ else ... ~ endif 块替换为 Ink 条件块
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+else[ \t]*\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody, elseBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        const elseLines = elseBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}- else:\n${elseLines}\n${indent}}`
+      }
+    )
+    // 处理无 else 的 ~ if ... ~ endif
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}}`
+      }
+    )
     // ── 修复 1：台词行末尾的 inline 跳转拆到下一行 ──────────
     // Ink 不允许普通文本行末尾直接跟 -> knot，只有选项行/gather 才行
     // 例：Vector：任务发给你了。 -> ch1_end
@@ -133,7 +189,7 @@ function sanitizeChapterScript(script) {
     .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
     // ── 修复 2：=== knot === 和跳转写在同一行 ───────────────
     // 例：=== ch1_end === -> DONE  →  === ch1_end ===\n-> DONE
-    .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
+    .replace(/(===\s*\w+\s*===)[ \t]+(->\ \s*\w+)/g, '$1\n$2')
     // ── 修复 3：引号包裹的跳转箭头 ─────────────────────────
     .replace(/["']\s*->\s*["'](\w+)/g, '-> $1')
     // ── 修复 4：scene/character key 用数字索引 ───────────────
@@ -268,10 +324,10 @@ export async function generateStory(userPrompt, apiKey, onProgress) {
  * @param {function} params.onProgress
  * @returns {string} inkChunkScript - 本章节 Ink 片段文本
  */
-export async function generateChapter({ chapterNum, worldJson, prevSummary, choiceMade, apiKey, onProgress }) {
+export async function generateChapter({ chapterNum, worldJson, prevSummary, choiceMade, storyHistory, apiKey, onProgress }) {
   onProgress?.(`正在生成第${chapterNum}章...`)
 
-  const systemPrompt = buildChapterPrompt(chapterNum, worldJson, prevSummary, choiceMade)
+  const systemPrompt = buildChapterPrompt(chapterNum, worldJson, prevSummary, choiceMade, storyHistory)
 
   const content = await callGlm(
     apiKey,
@@ -283,7 +339,8 @@ export async function generateChapter({ chapterNum, worldJson, prevSummary, choi
   const chunkScript = sanitizeChapterScript(content)
 
   // 确保有 ch${chapterNum}_start 节点和 ch${chapterNum}_end 节点
-  const fixed = ensureChapterStructure(chunkScript, chapterNum, worldJson.meta?.totalChapters || 4)
+  // totalChapters 未设置时传 Infinity，让故事可以无限续写
+  const fixed = ensureChapterStructure(chunkScript, chapterNum, worldJson.meta?.totalChapters ?? Infinity)
 
   onProgress?.(`第${chapterNum}章生成完毕`)
   return fixed
@@ -345,7 +402,8 @@ function ensureChapter1Structure(script) {
  * 确保后续章节片段结构正确
  */
 function ensureChapterStructure(script, chapterNum, totalChapters) {
-  const isLast = chapterNum >= totalChapters
+  // totalChapters 为 Infinity 或 undefined/null 时，永远不触发最终章逻辑
+  const isLast = totalChapters && isFinite(totalChapters) && chapterNum >= totalChapters
   const startKnot = `ch${chapterNum}_start`
   const endKnot   = `ch${chapterNum}_end`
 

@@ -1,0 +1,85 @@
+{
+  "meta": {
+    "title": "洛克王国：觉醒之战",
+    "author": "Tencent Games",
+    "description": "黑暗势力复苏，洛克与迪莫觉醒圣光，守护王国的决战。",
+    "startScene": "0",
+    "bgm": "bgm_main_theme"
+  },
+  "characters": [
+    {
+      "name": "洛克",
+      "color": "#FF8C00",
+      "description": "立志成为大魔法师"
+    },
+    {
+      "name": "迪莫",
+      "color": "#FFD700",
+      "description": "圣光守护者，光系"
+    },
+    {
+      "name": "恩佐",
+      "color": "#8B0000",
+      "description": "追求永生的黑魔法师"
+    },
+    {
+      "name": "斯诺克",
+      "color": "#FF4500",
+      "description": "恩佐的忠诚部下"
+    }
+  ],
+  "scenes": [
+    {
+      "id": "scene_royal_academy",
+      "background": "bg_academy",
+      "bgm": "bgm_peaceful"
+    },
+    {
+      "id": "scene_dark_forest",
+      "background": "bg_forest",
+      "bgm": "bgm_tension"
+    },
+    {
+      "id": "scene_ancient_ruins",
+      "background": "bg_ruins",
+      "bgm": "bgm_mystery"
+    },
+    {
+      "id": "scene_final_battle",
+      "background": "bg_battlefield",
+      "bgm": "bgm_epic_battle"
+    }
+  ],
+  "assets": {
+    "backgrounds": {
+      "bg_academy": "https://images.unsplash.com/photo-1542621334-a254cf47733d?w=1280&q=80",
+      "bg_forest": "https://images.unsplash.com/photo-1478760329108-5c3ed9d495a0?w=1280&q=80",
+      "bg_ruins": "https://images.unsplash.com/photo-1504439904031-93ded9f93e4e?w=1280&q=80",
+      "bg_battlefield": "https://images.unsplash.com/photo-1516575334481-f85287c2c82d?w=1280&q=80"
+    },
+    "sprites": {
+      "洛克": {
+        "normal": "assets/sprites/locke_normal.png"
+      },
+      "迪莫": {
+        "normal": "assets/sprites/dimo_normal.png"
+      },
+      "恩佐": {
+        "normal": "assets/sprites/enzo_normal.png"
+      },
+      "斯诺克": {
+        "normal": "assets/sprites/snow_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_main_theme": "assets/audio/rock_kingdom_theme.mp3",
+      "bgm_peaceful": "assets/audio/academy_life.mp3",
+      "bgm_tension": "assets/audio/danger_approaches.mp3",
+      "bgm_mystery": "assets/audio/ancient_secrets.mp3",
+      "bgm_epic_battle": "assets/audio/awakening_war.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: 0\n阳光洒在皇家研究院的钟楼上，但这平静的午后，空气中却弥漫着一丝不寻常的燥热。\n\n# character: 0 worried center\n迪莫：唔……唔！\n\n# character: 1 serious left\n洛克：怎么了，迪莫？你也感觉到了吗？\n\n这种不安的感觉，就像是暴风雨前的宁静。远处的天空，不知何时聚集起了一层诡异的紫云。\n\n# scene: 1\n突然，一道刺眼的紫光划破天际，紧接着是大地的震颤。\n\n洛克：那是……禁地的方向？恩佐那个家伙，难道又在大搞阴谋？\n\n迪莫焦急地转着圈，它身上的光芒似乎在呼应那股躁动的能量。\n\n# chapter_end: 2\n* [立刻前往禁地调查] -> investigate\n* [先回教学楼通知格里尔院长] -> notify_dean\n\n=== investigate ===\n# scene: 2\n洛克：虽然很危险，但如果现在不去看清楚，以后可能就没机会了。\n\n迪莫：迪莫！\n\n我们穿过魔法密林，越靠近禁地，空气中的魔力乱流就越强烈。前方的树丛中，似乎有一双红色的眼睛在窥视着我们。\n-> ch1_end\n=== notify_dean ===\n# scene: 3\n洛克：不行，这次的规模太大了，必须依靠学院的力量。\n\n我转身向教学楼狂奔，走廊里的学生们都被刚才的震动吓得不轻。\n\n还没跑到院长室门口，一个黑影突然挡住了我的去路。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

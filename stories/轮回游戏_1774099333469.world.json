@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "title": "轮回游戏",
+    "author": "Anonymous",
+    "description": "死亡只是开始，通关才能活下去。",
+    "startScene": "lobby",
+    "bgm": "bgm_lobby"
+  },
+  "characters": {
+    "player": {
+      "name": "陈默",
+      "color": "#E85D04",
+      "description": "冷静的求生者"
+    },
+    "system": {
+      "name": "系统",
+      "color": "#FF006E",
+      "description": "冰冷的规则执行者"
+    },
+    "ally": {
+      "name": "林夏",
+      "color": "#FF9500",
+      "description": "神秘的少女玩家"
+    }
+  },
+  "scenes": {
+    "lobby": {
+      "background": "void_space",
+      "bgm": "bgm_lobby"
+    },
+    "game1_intro": {
+      "background": "haunted_mansion",
+      "bgm": "bgm_horror"
+    },
+    "game1_hall": {
+      "background": "mansion_hall",
+      "bgm": "bgm_tension"
+    },
+    "game2_intro": {
+      "background": "cyber_city",
+      "bgm": "bgm_cyber"
+    },
+    "game2_arena": {
+      "background": "battle_arena",
+      "bgm": "bgm_battle"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "void_space": "https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?w=1280&q=80",
+      "haunted_mansion": "https://images.unsplash.com/photo-1520209759809-a9bcb6cb3241?w=1280&q=80",
+      "mansion_hall": "https://images.unsplash.com/photo-1564013799919-ab600027ffc6?w=1280&q=80",
+      "cyber_city": "https://images.unsplash.com/photo-1545569341-9eb8b30979d9?w=1280&q=80",
+      "battle_arena": "https://images.unsplash.com/photo-1511512578047-dfb367046420?w=1280&q=80"
+    },
+    "sprites": {
+      "player": {
+        "normal": "assets/sprites/player_normal.png"
+      },
+      "system": {
+        "normal": "assets/sprites/system_normal.png"
+      },
+      "ally": {
+        "normal": "assets/sprites/ally_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_lobby": "assets/audio/bgm_lobby.mp3",
+      "bgm_horror": "assets/audio/bgm_horror.mp3",
+      "bgm_tension": "assets/audio/bgm_tension.mp3",
+      "bgm_cyber": "assets/audio/bgm_cyber.mp3",
+      "bgm_battle": "assets/audio/bgm_battle.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: lobby\n# character: player confused center\n\n末班地铁的轰鸣声像是某种巨兽的低喘，震得耳膜生疼。\n我猛地睁开眼，原本拥挤的车厢此刻空无一人。\n惨白的灯光忽明忽暗，映照出车窗玻璃上那张惊魂未定的脸。\n\nlin_yi：奇怪……刚才还在公司加班，怎么一睁眼就到了这里？\n\n广播里突然传来了滋滋的电流声，紧接着是一个毫无感情的孩童声音。\n\n# scene: game1_intro\n# character: system neutral right\n\n系统：欢迎来到【无限列车站】。各位玩家，第一轮游戏即将开始。\n\n空气中瞬间弥漫起一股浓烈的铁锈味，那是血的味道。\n我的手腕上不知何时多了一个黑色的电子腕表，上面的红色数字正在疯狂跳动。\n倒计时：00:59。\n\n# chapter_end: 2\n* [观察四周寻找武器] -> observe_branch\n* [试图打开车门逃离] -> escape_branch\n\n=== observe_branch ===\n# character: player serious center\n\n我压下心头的恐慌，目光在车厢内急速搜索。\n角落的座位下，隐约露出一截生锈的金属管。\n还没等我伸手，头顶的灯光彻底熄灭，黑暗中传来了沉重的呼吸声。\n\nlin_yi：谁在那里？！\n-> ch1_end\n=== escape_branch ===\n# character: player panic center\n\n我不顾一切地冲向车门，双手疯狂地掰弄着密封的橡胶条。\n纹丝不动。\n玻璃坚硬如铁，倒影中，我身后那个原本空荡荡的座位上，似乎多了一个红衣人影。\n\nlin_yi：该死！打不开！\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

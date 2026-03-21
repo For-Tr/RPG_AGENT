@@ -382,18 +382,9 @@ html, body {
   background-repeat: no-repeat;
   opacity: 0;
   transition: opacity 0.4s ease, filter 0.4s ease, transform 0.4s ease;
-
-  /* 占位符显示 */
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 6rem;
-  font-weight: 700;
 }
 
-.character::before {
-  content: attr(data-placeholder);
-}
+/* 占位符已由 JS 动态 SVG 处理，::before 不再使用 */
 
 .char-left   { left: 5%; transform-origin: bottom left; }
 .char-center { left: 50%; transform: translateX(-50%); transform-origin: bottom center; }

@@ -89,19 +89,31 @@ function initSchema(db) {
 
     -- VIP 用户的存档（每个故事只保留一个存档槽）
     CREATE TABLE IF NOT EXISTS user_saves (
-      id           INTEGER PRIMARY KEY AUTOINCREMENT,
-      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-      story_id     INTEGER NOT NULL REFERENCES user_stories(id) ON DELETE CASCADE,
-      ink_state    TEXT    NOT NULL,   -- inkjs 引擎状态 JSON
-      checkpoints  TEXT    NOT NULL,   -- checkpoint 数组 JSON
-      last_scene   TEXT    NOT NULL DEFAULT '',
-      last_text    TEXT    NOT NULL DEFAULT '',
-      id_seq       INTEGER NOT NULL DEFAULT 0,
-      current_script TEXT  NOT NULL DEFAULT '',
-      saved_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      id                   INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id              INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      story_id             INTEGER NOT NULL REFERENCES user_stories(id) ON DELETE CASCADE,
+      ink_state            TEXT    NOT NULL,   -- inkjs 引擎状态 JSON
+      checkpoints          TEXT    NOT NULL,   -- checkpoint 数组 JSON
+      last_scene           TEXT    NOT NULL DEFAULT '',
+      last_text            TEXT    NOT NULL DEFAULT '',
+      id_seq               INTEGER NOT NULL DEFAULT 0,
+      current_script       TEXT    NOT NULL DEFAULT '',
+      current_chapter_num  INTEGER NOT NULL DEFAULT 1,
+      pending_next_chapter INTEGER NOT NULL DEFAULT 2,
+      saved_at             INTEGER NOT NULL DEFAULT (strftime('%s','now')),
       UNIQUE(user_id, story_id)
     );
   `)
+
+  // 热迁移：为旧数据库添加新字段（已有时忽略）
+  const db = getDb()
+  const cols = db.prepare(`PRAGMA table_info(user_saves)`).all().map(c => c.name)
+  if (!cols.includes('current_chapter_num')) {
+    db.prepare(`ALTER TABLE user_saves ADD COLUMN current_chapter_num INTEGER NOT NULL DEFAULT 1`).run()
+  }
+  if (!cols.includes('pending_next_chapter')) {
+    db.prepare(`ALTER TABLE user_saves ADD COLUMN pending_next_chapter INTEGER NOT NULL DEFAULT 2`).run()
+  }
 }
 
 // ─────────────────────────────────────────────
@@ -224,24 +236,31 @@ export const saveDb = {
     ).get(userId, storyId)
   },
 
-  upsert({ userId, storyId, inkState, checkpoints, lastScene, lastText, idSeq, currentScript }) {
+  upsert({ userId, storyId, inkState, checkpoints, lastScene, lastText, idSeq, currentScript,
+           currentChapterNum, pendingNextChapterNum }) {
     getDb().prepare(`
-      INSERT INTO user_saves (user_id, story_id, ink_state, checkpoints, last_scene, last_text, id_seq, current_script, saved_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
+      INSERT INTO user_saves
+        (user_id, story_id, ink_state, checkpoints, last_scene, last_text, id_seq, current_script,
+         current_chapter_num, pending_next_chapter, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, strftime('%s','now'))
       ON CONFLICT(user_id, story_id) DO UPDATE SET
-        ink_state = excluded.ink_state,
-        checkpoints = excluded.checkpoints,
-        last_scene = excluded.last_scene,
-        last_text = excluded.last_text,
-        id_seq = excluded.id_seq,
-        current_script = excluded.current_script,
-        saved_at = strftime('%s','now')
+        ink_state            = excluded.ink_state,
+        checkpoints          = excluded.checkpoints,
+        last_scene           = excluded.last_scene,
+        last_text            = excluded.last_text,
+        id_seq               = excluded.id_seq,
+        current_script       = excluded.current_script,
+        current_chapter_num  = excluded.current_chapter_num,
+        pending_next_chapter = excluded.pending_next_chapter,
+        saved_at             = strftime('%s','now')
     `).run(
       userId, storyId,
       typeof inkState === 'string' ? inkState : JSON.stringify(inkState),
       typeof checkpoints === 'string' ? checkpoints : JSON.stringify(checkpoints),
       lastScene || '', lastText || '', idSeq || 0,
-      currentScript || ''
+      currentScript || '',
+      currentChapterNum   || 1,
+      pendingNextChapterNum || 2
     )
   }
 }

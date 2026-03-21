@@ -1,0 +1,78 @@
+{
+  "meta": {
+    "title": "暗刃·霓虹深处",
+    "author": "AI Scriptwriter",
+    "description": "2087年，新北京城。前特工凌霄在一场精心设计的刺杀中失去了搭档，踏上孤身复仇之路。",
+    "startScene": "rainy_street",
+    "bgm": "bgm_rain"
+  },
+  "characters": {
+    "lingxiao": {
+      "name": "凌霄",
+      "sprite": "lingxiao",
+      "color": "#7ecfff",
+      "description": "前国家特工，独行刺客，沉默而精准。"
+    },
+    "mei": {
+      "name": "阿梅",
+      "sprite": "mei",
+      "color": "#f5c518",
+      "description": "情报掮客，街头向导，唯利是图却有底线。"
+    },
+    "chen_bo": {
+      "name": "陈博",
+      "sprite": "chen_bo",
+      "color": "#ff6b6b",
+      "description": "龙爪集团头目，幕后主谋，笑里藏刀。"
+    },
+    "guard": {
+      "name": "守卫",
+      "sprite": "guard",
+      "color": "#888888",
+      "description": "龙爪集团保安，装备精良。"
+    }
+  },
+  "scenes": {
+    "rainy_street": {
+      "background": "bg_rainy_street",
+      "bgm": "bgm_rain"
+    },
+    "bar": {
+      "background": "bg_bar",
+      "bgm": "bgm_jazz"
+    },
+    "warehouse": {
+      "background": "bg_warehouse",
+      "bgm": "bgm_tense"
+    },
+    "rooftop": {
+      "background": "bg_rooftop",
+      "bgm": "bgm_tense"
+    },
+    "office": {
+      "background": "bg_office",
+      "bgm": "bgm_ambient"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_rainy_street": "https://images.unsplash.com/photo-1428908728789-d2de25dbd4e2?w=1280&q=80",
+      "bg_bar": "https://images.unsplash.com/photo-1470337458703-46ad1756a187?w=1280&q=80",
+      "bg_warehouse": "https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?w=1280&q=80",
+      "bg_rooftop": "https://images.unsplash.com/photo-1477959858617-67f85cf4f1df?w=1280&q=80",
+      "bg_office": "https://images.unsplash.com/photo-1497366216548-37526070297c?w=1280&q=80"
+    },
+    "sprites": {
+      "lingxiao": { "normal": "assets/sprites/lingxiao_normal.png" },
+      "mei":      { "normal": "assets/sprites/mei_normal.png" },
+      "chen_bo":  { "normal": "assets/sprites/chen_bo_normal.png" },
+      "guard":    { "normal": "assets/sprites/guard_normal.png" }
+    },
+    "audio": {
+      "bgm_rain":    "assets/audio/bgm_rain.ogg",
+      "bgm_jazz":    "assets/audio/bgm_jazz.ogg",
+      "bgm_tense":   "assets/audio/bgm_tense.ogg",
+      "bgm_ambient": "assets/audio/bgm_ambient.ogg"
+    }
+  }
+}

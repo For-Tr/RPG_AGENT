@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "title": "无限：边界崩塌",
+    "author": "VN_Gen",
+    "description": "在被选中的无限轮回中打破生死的界限",
+    "startScene": "s_lobby",
+    "bgm": "bgm_main"
+  },
+  "characters": {
+    "protagonist": {
+      "name": "陈默",
+      "color": "#FF6347",
+      "description": "冷静理性的布局者"
+    },
+    "guide": {
+      "name": "引导者",
+      "color": "#FFD700",
+      "description": "系统规则的化身"
+    },
+    "partner": {
+      "name": "林夏",
+      "color": "#FF69B4",
+      "description": "身手敏捷的搭档"
+    }
+  },
+  "scenes": {
+    "s_lobby": {
+      "background": "bg_void_space",
+      "bgm": "bgm_main"
+    },
+    "s_survival": {
+      "background": "bg_ruined_city",
+      "bgm": "bgm_tension"
+    },
+    "s_safehouse": {
+      "background": "bg_shelter",
+      "bgm": "bgm_peaceful"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_void_space": "https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?w=1280&q=80",
+      "bg_ruined_city": "https://images.unsplash.com/photo-1515879218367-8466d910aaa4?w=1280&q=80",
+      "bg_shelter": "https://images.unsplash.com/photo-1493804714600-11edb3a71c3f?w=1280&q=80"
+    },
+    "sprites": {
+      "protagonist": {
+        "normal": "assets/sprites/protagonist_normal.png"
+      },
+      "guide": {
+        "normal": "assets/sprites/guide_normal.png"
+      },
+      "partner": {
+        "normal": "assets/sprites/partner_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_main": "assets/audio/infinite_loop.mp3",
+      "bgm_tension": "assets/audio/heartbeat.mp3",
+      "bgm_peaceful": "assets/audio/rest.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: s_lobby\n剧烈的头痛像潮水般退去，我勉强睁开沉重的眼皮。\n眼前不是熟悉的办公桌，而是一间布满灰尘、窗户被封死的破败教室。\n空气中弥漫着铁锈和霉变混合的怪味。\n# character: protagonist confuse center\n林叶：这里是……哪里？我明明记得刚才还在加班。\n# character: guide sneer right\n神秘少女：终于醒了？比我想象的还要迟钝一点。\n林叶：你是谁？这到底是什么地方？\n神秘少女：别问这种蠢问题。看看黑板，那是你们现在的命门。\n我看向前方，斑驳的黑板上凭空浮现出一行血红色的倒计时：【副本加载剩余：00:30】。\n神秘少女：这是无限列车的起点。不想死的话，就动动脑子。\n倒计时一秒一秒流逝，教室角落的扩音器里传来了刺耳的电流声。\n广播：请各位乘客有序选择初始天赋，超时未选者，抹杀。\n面前突然浮现出两张泛着微光的卡片，悬浮在半空。\n# chapter_end: 2\n* [选择燃烧的匕首图案] -> branch_combat\n* [选择发光的大脑图案] -> branch_wisdom\n\n=== branch_combat ===\n林叶：这种鬼地方，只有武器能给我安全感。\n我触碰了那张绘有匕首的卡片，指尖传来一阵灼烧感。\n# scene: s_survival\n红光一闪，匕首卡片化作一道流光钻入我的手背。\n神秘少女：哼，暴力流吗？希望你的身手像你的直觉一样好。\n广播：战斗系天赋已绑定。副本正式开启。\n-> ch1_end\n=== branch_wisdom ===\n林叶：在这个诡异的环境里，情报才是关键。\n我按住了那张绘有大脑的卡片，一股清凉的气息瞬间冲刷过大脑。\n# scene: s_safehouse\n蓝光一闪，卡片化作无数细小的光点融入我的视网膜。\n神秘少女：洞察系？有些意思，但也可能让你死得更快。\n广播：辅助系天赋已绑定。副本正式开启。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

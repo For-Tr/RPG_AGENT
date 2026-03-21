@@ -8,18 +8,23 @@ import { readFileSync, writeFileSync, readdirSync } from 'fs'
 import { join, basename } from 'path'
 import { fileURLToPath } from 'url'
 import { dirname } from 'path'
+import { createRequire } from 'module'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const STORIES_DIR = join(__dirname, '..', 'stories')
 
+// 用 Node 原生 require 加载，避免 ESM 转换破坏 inkjs 原型链
+const _require = createRequire(import.meta.url)
+
 async function main() {
-  // 动态导入 inkjs compiler
+  // 用 createRequire 加载 inkjs/full（避免 ESM dynamic import 破坏原型链）
   let Compiler
   try {
-    const mod = await import('inkjs/full')
-    Compiler = mod.Compiler
-  } catch {
-    console.error('❌ 无法导入 inkjs/full，请确保已安装 inkjs@2')
+    const inkFull = _require('inkjs/full')
+    Compiler = inkFull.Compiler || inkFull.default?.Compiler
+    if (typeof Compiler !== 'function') throw new Error('Compiler 不是函数')
+  } catch (e) {
+    console.error('❌ 无法加载 inkjs/full:', e.message)
     process.exit(1)
   }
 

@@ -1,12 +1,79 @@
 import { defineConfig } from 'vite'
 import { createReadStream, existsSync, writeFileSync, readdirSync, readFileSync, mkdirSync } from 'fs'
 import { join } from 'path'
+import { createRequire } from 'module'
 import bcrypt from 'bcryptjs'
 import { signToken, extractUserFromRawReq } from './src/auth/middleware.js'
 import { userDb, storyDb, chapterDb, saveDb } from './src/db/database.js'
 
+// 用 Node 原生 require 加载 inkjs/full，绕过 Vite 的 transform pipeline
+// 避免 Vite 对 CJS 包的 ESM 转换破坏 Compiler 内部原型链（导致 t.Find is not a function）
+const _require = createRequire(import.meta.url)
+function getInkCompiler() {
+  const inkFull = _require('inkjs/full')
+  // CJS 包可能以 module.exports.Compiler 或 module.exports.default.Compiler 导出
+  return inkFull.Compiler || inkFull.default?.Compiler
+}
+
 const STORIES_DIR = join(process.cwd(), 'stories')
 mkdirSync(STORIES_DIR, { recursive: true })
+
+/**
+ * Ink 脚本清洗 & 修复（服务端版）
+ * 与 generate.js > sanitizeChapterScript 保持同步
+ */
+function fixInkScript(script) {
+  return script
+    // ── 修复 0：~ if / ~ else / ~ endif → Ink 条件块语法 ─────────────
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+else[ \t]*\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody, elseBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        const elseLines = elseBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}- else:\n${elseLines}\n${indent}}`
+      }
+    )
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}}`
+      }
+    )
+    // ── 修复 1：scene/character key 用数字索引 ──────────────────────
+    .replace(/(#\s*scene:\s*)(\d+)/g, '$1scene_$2')
+    .replace(/(#\s*character:\s*)(\d+)/g, '$1char_$2')
+    // ── 修复 2：台词行末尾 inline 跳转 → 拆到下一行 ─────────────────
+    .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
+    // ── 修复 3：=== knot === 和跳转写在同一行 ───────────────────────
+    .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
+    // ── 修复 4：最后一个 knot 缺少 -> DONE ──────────────────────────
+    .replace(/(===\s*\w+\s*===)\s*$/, '$1\n-> DONE\n')
+    .replace(/(===\s*\w+\s*===\s*\n)(\s*)(===)/gm, '$1-> DONE\n\n$2$3')
+    // ── 修复 5：多余空行 ─────────────────────────────────────────────
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+/**
+ * 自动补全缺失 VAR 声明
+ * 扫描：1) ~ var = 赋值语句  2) { var == / { var: 条件读取  3) 引擎内置变量（game_result/game_data）
+ */
+const ENGINE_VARS = ['game_result', 'game_data']
+function autoFillVars(script) {
+  const dVars = new Set([...script.matchAll(/^VAR\s+(\w+)\s*=/gm)].map(m => m[1]))
+  // 赋值语句中的变量（~ var = ...）
+  const aVars = [...script.matchAll(/^~\s*(\w+)\s*=/gm)].map(m => m[1])
+  // 条件读取中的变量（{ var == / { var: ...），过滤掉 Ink 关键字
+  const INK_KEYWORDS = new Set(['true','false','not','and','or','else','END','DONE','return','temp','ref'])
+  const cVars = [...script.matchAll(/\{\s*([a-zA-Z_]\w*)\s*(?:==|!=|>=|<=|>|<|:)/g)]
+    .map(m => m[1])
+    .filter(v => !INK_KEYWORDS.has(v))
+  // 引擎内置变量
+  const allMissing = [...new Set([...aVars, ...cVars, ...ENGINE_VARS])]
+    .filter(v => !dVars.has(v))
+  if (allMissing.length === 0) return script
+  return allMissing.map(v => `VAR ${v} = ""`).join('\n') + '\n' + script
+}
 
 function sendJson(res, status, data) {
   const body = typeof data === 'string' ? data : JSON.stringify(data)
@@ -127,7 +194,7 @@ export default defineConfig({
               compileSrc = missingVars.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedSource
             }
 
-            const { Compiler } = await import('inkjs/full')
+            const Compiler = getInkCompiler()
             const compileErrors = []
             const compiler = new Compiler(compileSrc, {
               errorHandler: (msg, type) => { if (type === 2) compileErrors.push(msg) }
@@ -180,7 +247,7 @@ export default defineConfig({
               fixedScript = missingVars2.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedScript
             }
 
-            const { Compiler } = await import('inkjs/full')
+            const Compiler = getInkCompiler()
             let story
             try {
               const compileErrors = []
@@ -227,6 +294,58 @@ export default defineConfig({
           }
         })
 
+        // ── /api/vip/save-story  VIP 保存故事（需要登录）────────
+        server.middlewares.use('/api/vip/save-story', async (req, res, next) => {
+          if (req.url !== '/' && req.url !== '') return next()
+          if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+          if (req.method !== 'POST') return next()
+
+          const user = devExtractUser(req)
+          if (!user) return sendJson(res, 401, { error: '请先登录' })
+
+          const body = await readBody(req)
+          try {
+            const { worldJson, inkScript, inkJson, slug } = JSON.parse(body)
+            if (!worldJson || !inkScript) throw new Error('缺少 worldJson 或 inkScript')
+
+            const wj = typeof worldJson === 'object' ? worldJson : JSON.parse(worldJson)
+            const title = wj.meta?.title || '无题'
+            const finalSlug = slug || (title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '_').slice(0, 30) + '_' + Date.now())
+
+            const inkScriptStr = typeof inkScript === 'string' ? inkScript : JSON.stringify(inkScript)
+            const inkJsonStr   = typeof inkJson   === 'string' ? inkJson   : (inkJson ? JSON.stringify(inkJson) : null)
+
+            // ── 同时写文件系统（dev 模式）
+            try {
+              writeFileSync(join(STORIES_DIR, `${finalSlug}.world.json`), JSON.stringify(wj, null, 2), 'utf-8')
+              writeFileSync(join(STORIES_DIR, `${finalSlug}.ink`), inkScriptStr, 'utf-8')
+              if (inkJsonStr) writeFileSync(join(STORIES_DIR, `${finalSlug}.ink.json`), inkJsonStr, 'utf-8')
+            } catch (e) {
+              console.warn('[vip/save-story] 写文件失败:', e.message)
+            }
+
+            // ── 检查是否已存在（同 slug 则更新）
+            const existing = storyDb.findByUserIdAndSlug(user.id, finalSlug)
+            if (existing) {
+              storyDb.updateScript(existing.id, inkScriptStr, inkJsonStr)
+              return sendJson(res, 200, { slug: finalSlug, storyId: existing.id })
+            }
+
+            const storyId = storyDb.create({
+              userId:    user.id,
+              slug:      finalSlug,
+              title,
+              worldJson: wj,
+              inkScript: inkScriptStr,
+              inkJson:   inkJsonStr
+            })
+
+            sendJson(res, 200, { slug: finalSlug, storyId })
+          } catch (e) {
+            sendJson(res, 500, { error: e.message })
+          }
+        })
+
         // ── /api/generate-chapter ─────────────────────────────
         server.middlewares.use('/api/generate-chapter', async (req, res, next) => {
           if (req.url !== '/' && req.url !== '') return next()
@@ -235,7 +354,7 @@ export default defineConfig({
 
           const body = await readBody(req)
           try {
-            const { chapterNum, worldJson, prevSummary, choiceMade, apiKey, slug, currentScript } = JSON.parse(body)
+            const { chapterNum, worldJson, prevSummary, choiceMade, storyHistory, apiKey, slug, currentScript } = JSON.parse(body)
             if (!chapterNum || !worldJson) throw new Error('缺少 chapterNum 或 worldJson')
             if (!apiKey) throw new Error('缺少 apiKey')
 
@@ -245,36 +364,38 @@ export default defineConfig({
               worldJson,
               prevSummary: prevSummary || '',
               choiceMade:  choiceMade  || '（玩家尚未选择）',
+              storyHistory: storyHistory || [],
               apiKey,
               onProgress: () => {}
             })
 
             // 拼接并修复
-            const fullScript = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
-            const fixedFull  = fullScript
-              .replace(/(#\s*scene:\s*)(\d+)/g, '$1scene_$2')
-              .replace(/(#\s*character:\s*)(\d+)/g, '$1char_$2')
-              .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
-              .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
-              .replace(/(===\s*\w+\s*===)\s*$/, '$1\n-> DONE\n')
-              .replace(/(===\s*\w+\s*===\s*\n)(\s*)(===)/gm, '$1-> DONE\n\n$2$3')
+            const rawFull2 = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
+            const fixedFull = fixInkScript(rawFull2)
+            const compileSrc = autoFillVars(fixedFull)
 
-            const aVars = [...fixedFull.matchAll(/^~\s*(\w+)\s*=/gm)].map(m => m[1])
-            const dVars = new Set([...fixedFull.matchAll(/^VAR\s+(\w+)\s*=/gm)].map(m => m[1]))
-            const mVars = [...new Set(aVars)].filter(v => !dVars.has(v))
-            const compileSrc = mVars.length > 0
-              ? mVars.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedFull
-              : fixedFull
-
-            const { Compiler } = await import('inkjs/full')
+            const Compiler = getInkCompiler()
             const errs = []
-            const compiler = new Compiler(compileSrc, {
-              errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
-            })
-            const story = compiler.Compile()
+            let story
+            try {
+              const compiler = new Compiler(compileSrc, {
+                errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
+              })
+              story = compiler.Compile()
+            } catch (compileEx) {
+              const compileErrors = errs.length > 0 ? errs : [compileEx.message]
+              console.error('[generate-chapter] 编译异常:', compileEx.message)
+              console.error('[generate-chapter] 脚本片段（末200字）:', compileSrc.slice(-200))
+              return sendJson(res, 500, {
+                error: `Ink 编译失败: ${compileEx.message}`,
+                compileErrors,
+                chunkScript,
+                compileSrc: compileSrc.slice(-500)
+              })
+            }
 
             let inkJsonStr = null
-            if (errs.length === 0) {
+            if (!errs.length && story) {
               inkJsonStr = story.ToJson()
               // ── 写文件系统（dev 模式）
               if (slug) {
@@ -308,7 +429,105 @@ export default defineConfig({
               }
             }
 
-            sendJson(res, 200, { chunkScript, inkJsonStr, compileErrors: errs })
+            // 返回 compileSrc（服务端拼接+修复后的完整脚本），客户端用它更新 currentScript
+            // 避免客户端自己拼接与服务端不一致
+            sendJson(res, 200, { chunkScript, inkJsonStr, compileSrc, compileErrors: errs })
+          } catch (e) {
+            sendJson(res, 500, { error: e.message })
+          }
+        })
+
+        // ── /api/vip/generate-chapter  VIP 生成章节（需要登录）─
+        server.middlewares.use('/api/vip/generate-chapter', async (req, res, next) => {
+          if (req.url !== '/' && req.url !== '') return next()
+          if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return }
+          if (req.method !== 'POST') return next()
+
+          const user = devExtractUser(req)
+          if (!user) return sendJson(res, 401, { error: '请先登录' })
+
+          const body = await readBody(req)
+          try {
+            const { chapterNum, worldJson, prevSummary, choiceMade, storyHistory, apiKey, slug, currentScript } = JSON.parse(body)
+            if (!chapterNum || !worldJson) throw new Error('缺少 chapterNum 或 worldJson')
+            if (!apiKey) throw new Error('缺少 apiKey')
+
+            const { generateChapter } = await import('./src/ai/generate.js')
+            const chunkScript = await generateChapter({
+              chapterNum,
+              worldJson,
+              prevSummary: prevSummary || '',
+              choiceMade:  choiceMade  || '（玩家尚未选择）',
+              storyHistory: storyHistory || [],
+              apiKey,
+              onProgress: () => {}
+            })
+
+            // 拼接并修复
+            const rawFull = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
+            const fixedFull = fixInkScript(rawFull)
+            const compileSrc = autoFillVars(fixedFull)
+
+            const Compiler = getInkCompiler()
+            const errs = []
+            let story
+            try {
+              const compiler = new Compiler(compileSrc, {
+                errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
+              })
+              story = compiler.Compile()
+            } catch (compileEx) {
+              // Compiler.Compile() 有时直接抛异常（严重语法错误），把详细信息一并返回
+              const compileErrors = errs.length > 0 ? errs : [compileEx.message]
+              console.error('[vip/generate-chapter] 编译异常:', compileEx.message)
+              console.error('[vip/generate-chapter] 脚本片段（末200字）:', compileSrc.slice(-200))
+              return sendJson(res, 500, {
+                error: `Ink 编译失败: ${compileEx.message}`,
+                compileErrors,
+                chunkScript,    // 返回 chunk 方便调试
+                compileSrc: compileSrc.slice(-500)  // 只返回末尾500字，避免响应过大
+              })
+            }
+
+            if (errs.length > 0) {
+              console.warn('[vip/generate-chapter] 编译警告:', errs)
+            }
+
+            let inkJsonStr = null
+            if (!errs.length && story) {
+              inkJsonStr = story.ToJson()
+              // ── 写文件系统（dev 模式）
+              if (slug) {
+                try {
+                  const slugPath = join(STORIES_DIR, slug)
+                  writeFileSync(`${slugPath}.ink`, compileSrc, 'utf-8')
+                  writeFileSync(`${slugPath}.ink.json`, inkJsonStr, 'utf-8')
+                } catch (e) {
+                  console.warn('[vip/generate-chapter] 写文件失败:', e.message)
+                }
+              }
+            }
+
+            // ── 持久化到数据库
+            if (slug && inkJsonStr) {
+              try {
+                const dbStory = storyDb.findByUserIdAndSlug(user.id, slug)
+                if (dbStory) {
+                  chapterDb.upsert({
+                    storyId:     dbStory.id,
+                    chapterNum,
+                    chunkScript,
+                    fullScript:  compileSrc,
+                    fullInkJson: inkJsonStr
+                  })
+                  storyDb.updateScript(dbStory.id, compileSrc, inkJsonStr)
+                }
+              } catch (e) {
+                console.warn('[vip/generate-chapter] DB 持久化失败:', e.message)
+              }
+            }
+
+            sendJson(res, 200, { chunkScript, inkJsonStr, compileSrc, compileErrors: errs })
           } catch (e) {
             sendJson(res, 500, { error: e.message })
           }
@@ -394,6 +613,28 @@ export default defineConfig({
               currentScript: save.current_script,
               savedAt:       save.saved_at
             })
+          } catch (e) {
+            sendJson(res, 500, { error: e.message })
+          }
+        })
+
+        // ── /api/game/gen-scene  GameScene Agent（dev）─────────
+        // 接收战斗上下文，调用 LLM 生成 Phaser Scene 代码字符串
+        server.middlewares.use('/api/game/gen-scene', async (req, res, next) => {
+          if (req.url !== '/' && req.url !== '') return next()
+          if (req.method !== 'POST') return next()
+
+          const body = await readBody(req)
+          try {
+            const { ctx, apiKey } = JSON.parse(body)
+            if (!ctx)    return sendJson(res, 400, { error: '缺少 ctx 字段' })
+            if (!apiKey) return sendJson(res, 400, { error: '缺少 apiKey 字段' })
+
+            // 动态 import（运行时，避免 vite 静态分析时报错）
+            const { generateGameScene } = await import('./src/ai/gameSceneAgent.js')
+            const sceneCode = await generateGameScene(ctx, apiKey)
+
+            sendJson(res, 200, { sceneCode })
           } catch (e) {
             sendJson(res, 500, { error: e.message })
           }

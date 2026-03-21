@@ -30,6 +30,7 @@ import express from 'express'
 import { createReadStream, existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
+import { createRequire } from 'module'
 import bcrypt from 'bcryptjs'
 import { signToken, requireAuth, extractUser } from './auth/middleware.js'
 import { userDb, storyDb, chapterDb, saveDb } from './db/database.js'
@@ -42,6 +43,67 @@ const PORT        = process.env.PORT || 3000
 const BASE        = '/mvp'
 
 mkdirSync(STORIES_DIR, { recursive: true })
+
+// 用 Node 原生 require 加载 inkjs/full，避免 ESM 转换破坏 Compiler 内部原型链
+const _require = createRequire(import.meta.url)
+function getInkCompiler() {
+  const inkFull = _require('inkjs/full')
+  return inkFull.Compiler || inkFull.default?.Compiler
+}
+
+/**
+ * Ink 脚本清洗 & 修复（服务端版）
+ * 与 vite.config.js > fixInkScript 保持同步
+ */
+function fixInkScript(script) {
+  return script
+    // ── 修复 0：~ if / ~ else / ~ endif → Ink 条件块语法 ─────────────
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+else[ \t]*\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody, elseBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        const elseLines = elseBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}- else:\n${elseLines}\n${indent}}`
+      }
+    )
+    .replace(
+      /^([ \t]*)~[ \t]+if[ \t]+(.+?)\n([\s\S]*?)^[ \t]*~[ \t]+endif[ \t]*$/gm,
+      (_, indent, cond, thenBody) => {
+        const thenLines = thenBody.replace(/^/gm, indent + '    ').trimEnd()
+        return `${indent}{ ${cond.trim()}:\n${thenLines}\n${indent}}`
+      }
+    )
+    // ── 修复 1：scene/character key 用数字索引 ──────────────────────
+    .replace(/(#\s*scene:\s*)(\d+)/g, '$1scene_$2')
+    .replace(/(#\s*character:\s*)(\d+)/g, '$1char_$2')
+    // ── 修复 2：台词行末尾 inline 跳转 → 拆到下一行 ─────────────────
+    .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
+    // ── 修复 3：=== knot === 和跳转写在同一行 ───────────────────────
+    .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
+    // ── 修复 4：最后一个 knot 缺少 -> DONE
+    .replace(/(===\s*\w+\s*===)\s*$/, '$1\n-> DONE\n')
+    .replace(/(===\s*\w+\s*===\s*\n)(\s*)(===)/gm, '$1-> DONE\n\n$2$3')
+    // ── 修复 5：多余空行 ─────────────────────────────────────────────
+    .replace(/\n{3,}/g, '\n\n')
+}
+
+/**
+ * 自动补全缺失 VAR 声明
+ * 扫描：1) ~ var = 赋值语句  2) { var == / { var: 条件读取  3) 引擎内置变量（game_result/game_data）
+ */
+const ENGINE_VARS = ['game_result', 'game_data']
+function autoFillVars(script) {
+  const dVars = new Set([...script.matchAll(/^VAR\s+(\w+)\s*=/gm)].map(m => m[1]))
+  const aVars = [...script.matchAll(/^~\s*(\w+)\s*=/gm)].map(m => m[1])
+  const INK_KEYWORDS = new Set(['true','false','not','and','or','else','END','DONE','return','temp','ref'])
+  const cVars = [...script.matchAll(/\{\s*([a-zA-Z_]\w*)\s*(?:==|!=|>=|<=|>|<|:)/g)]
+    .map(m => m[1])
+    .filter(v => !INK_KEYWORDS.has(v))
+  const allMissing = [...new Set([...aVars, ...cVars, ...ENGINE_VARS])]
+    .filter(v => !dVars.has(v))
+  if (allMissing.length === 0) return script
+  return allMissing.map(v => `VAR ${v} = ""`).join('\n') + '\n' + script
+}
 
 const app = express()
 
@@ -232,7 +294,7 @@ app.get(`${BASE}/api/vip/stories/:slug`, requireAuth, (req, res) => {
 // POST /mvp/api/vip/generate-chapter  生成并持久化章节
 app.post(`${BASE}/api/vip/generate-chapter`, requireAuth, async (req, res) => {
   try {
-    const { chapterNum, worldJson, prevSummary, choiceMade, apiKey, slug, currentScript } = req.body
+    const { chapterNum, worldJson, prevSummary, choiceMade, storyHistory, apiKey, slug, currentScript } = req.body
     if (!chapterNum || !worldJson) return res.status(400).json({ error: '缺少 chapterNum 或 worldJson' })
     if (!apiKey) return res.status(400).json({ error: '缺少 apiKey' })
 
@@ -242,38 +304,39 @@ app.post(`${BASE}/api/vip/generate-chapter`, requireAuth, async (req, res) => {
       worldJson: typeof worldJson === 'string' ? JSON.parse(worldJson) : worldJson,
       prevSummary: prevSummary || '',
       choiceMade:  choiceMade  || '（玩家尚未选择）',
+      storyHistory: storyHistory || [],
       apiKey,
       onProgress: () => {}
     })
 
-    // 拼接完整脚本并编译
-    const fullScript = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
+    // 拼接完整脚本并修复
+    const rawFull = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
+    const fixedFull = fixInkScript(rawFull)
 
-    // 修复常见 Ink 格式问题
-    const fixedFull = fullScript
-      .replace(/(#\s*scene:\s*)(\d+)/g, '$1scene_$2')
-      .replace(/(#\s*character:\s*)(\d+)/g, '$1char_$2')
-      .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
-      .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
-      .replace(/(===\s*\w+\s*===)\s*$/, '$1\n-> DONE\n')
-      .replace(/(===\s*\w+\s*===\s*\n)(\s*)(===)/gm, '$1-> DONE\n\n$2$3')
+    const compileSrc = autoFillVars(fixedFull)
 
-    const aVars = [...fixedFull.matchAll(/^~\s*(\w+)\s*=/gm)].map(m => m[1])
-    const dVars = new Set([...fixedFull.matchAll(/^VAR\s+(\w+)\s*=/gm)].map(m => m[1]))
-    const mVars = [...new Set(aVars)].filter(v => !dVars.has(v))
-    const compileSrc = mVars.length > 0
-      ? mVars.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedFull
-      : fixedFull
-
-    const { Compiler } = await import('inkjs/full')
+    const Compiler = getInkCompiler()
     const errs = []
-    const compiler = new Compiler(compileSrc, {
-      errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
-    })
-    const story = compiler.Compile()
+    let story
+    try {
+      const compiler = new Compiler(compileSrc, {
+        errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
+      })
+      story = compiler.Compile()
+    } catch (compileEx) {
+      const compileErrors = errs.length > 0 ? errs : [compileEx.message]
+      console.error('[vip/generate-chapter] 编译异常:', compileEx.message)
+      console.error('[vip/generate-chapter] 脚本片段（末200字）:', compileSrc.slice(-200))
+      return res.status(500).json({
+        error: `Ink 编译失败: ${compileEx.message}`,
+        compileErrors,
+        chunkScript,
+        compileSrc: compileSrc.slice(-500)
+      })
+    }
 
     let inkJsonStr = null
-    if (errs.length === 0) {
+    if (!errs.length && story) {
       inkJsonStr = story.ToJson()
     }
 
@@ -293,7 +356,9 @@ app.post(`${BASE}/api/vip/generate-chapter`, requireAuth, async (req, res) => {
       }
     }
 
-    res.json({ chunkScript, inkJsonStr, compileErrors: errs })
+    // 返回 compileSrc（服务端拼接+修复后的完整脚本），客户端用它更新 currentScript
+    // 避免客户端自己拼接与服务端不一致
+    res.json({ chunkScript, inkJsonStr, compileSrc, compileErrors: errs })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
@@ -302,7 +367,8 @@ app.post(`${BASE}/api/vip/generate-chapter`, requireAuth, async (req, res) => {
 // POST /mvp/api/vip/save  存档到数据库
 app.post(`${BASE}/api/vip/save`, requireAuth, (req, res) => {
   try {
-    const { slug, inkState, checkpoints, lastScene, lastText, idSeq, currentScript } = req.body
+    const { slug, inkState, checkpoints, lastScene, lastText, idSeq, currentScript,
+            currentChapterNum, pendingNextChapterNum } = req.body
     if (!slug) return res.status(400).json({ error: '缺少 slug' })
 
     const userId  = req.user.id
@@ -311,7 +377,8 @@ app.post(`${BASE}/api/vip/save`, requireAuth, (req, res) => {
 
     saveDb.upsert({
       userId, storyId: dbStory.id,
-      inkState, checkpoints, lastScene, lastText, idSeq, currentScript
+      inkState, checkpoints, lastScene, lastText, idSeq, currentScript,
+      currentChapterNum, pendingNextChapterNum
     })
 
     res.json({ ok: true })
@@ -331,13 +398,15 @@ app.get(`${BASE}/api/vip/load/:slug`, requireAuth, (req, res) => {
     if (!save) return res.status(404).json({ error: '没有存档' })
 
     res.json({
-      inkState:     JSON.parse(save.ink_state),
-      checkpoints:  JSON.parse(save.checkpoints),
-      lastScene:    save.last_scene,
-      lastText:     save.last_text,
-      idSeq:        save.id_seq,
-      currentScript: save.current_script,
-      savedAt:      save.saved_at
+      inkState:            JSON.parse(save.ink_state),
+      checkpoints:         JSON.parse(save.checkpoints),
+      lastScene:           save.last_scene,
+      lastText:            save.last_text,
+      idSeq:               save.id_seq,
+      currentScript:       save.current_script,
+      currentChapterNum:   save.current_chapter_num   || 1,
+      pendingNextChapter:  save.pending_next_chapter  || 2,
+      savedAt:             save.saved_at
     })
   } catch (e) {
     res.status(500).json({ error: e.message })
@@ -369,16 +438,88 @@ app.post(`${BASE}/api/compile-ink`, async (req, res) => {
       compileSrc = missingVars.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedSource
     }
 
-    const { Compiler } = await import('inkjs/full')
+    const Compiler = getInkCompiler()
     const compileErrors = []
-    const compiler = new Compiler(compileSrc, {
-      errorHandler: (msg, type) => { if (type === 2) compileErrors.push(msg) }
-    })
-    const story = compiler.Compile()
+    let story
+    try {
+      const compiler = new Compiler(compileSrc, {
+        errorHandler: (msg, type) => { if (type === 2) compileErrors.push(msg) }
+      })
+      story = compiler.Compile()
+    } catch (compileEx) {
+      return res.status(500).json({ error: compileEx.message, compileErrors: [compileEx.message] })
+    }
     if (compileErrors.length > 0) {
       return res.status(500).json({ error: compileErrors.join('; '), compileErrors })
     }
     res.json(story.ToJson())
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/generate-chapter  非 VIP 公开生成接口（不持久化，不需要登录）
+app.post(`${BASE}/api/generate-chapter`, async (req, res) => {
+  try {
+    const { chapterNum, worldJson, prevSummary, choiceMade, storyHistory, apiKey, currentScript } = req.body
+    if (!chapterNum || !worldJson) return res.status(400).json({ error: '缺少 chapterNum 或 worldJson' })
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey' })
+
+    const { generateChapter } = await import('./ai/generate.js')
+    const chunkScript = await generateChapter({
+      chapterNum,
+      worldJson: typeof worldJson === 'string' ? JSON.parse(worldJson) : worldJson,
+      prevSummary:  prevSummary  || '',
+      choiceMade:   choiceMade   || '（玩家尚未选择）',
+      storyHistory: storyHistory || [],
+      apiKey,
+      onProgress: () => {}
+    })
+
+    const rawFull  = (currentScript || '').trimEnd() + '\n\n' + chunkScript.trim()
+    const fixedFull = fixInkScript(rawFull)
+    const compileSrc = autoFillVars(fixedFull)
+
+    const Compiler = getInkCompiler()
+    const errs = []
+    let story
+    try {
+      const compiler = new Compiler(compileSrc, {
+        errorHandler: (msg, type) => { if (type === 2) errs.push(msg) }
+      })
+      story = compiler.Compile()
+    } catch (compileEx) {
+      const compileErrors = errs.length > 0 ? errs : [compileEx.message]
+      console.error('[generate-chapter] 编译异常:', compileEx.message)
+      return res.status(500).json({
+        error: `Ink 编译失败: ${compileEx.message}`,
+        compileErrors,
+        chunkScript,
+        compileSrc: compileSrc.slice(-500)
+      })
+    }
+
+    const inkJsonStr = (!errs.length && story) ? story.ToJson() : null
+    res.json({ chunkScript, inkJsonStr, compileSrc, compileErrors: errs })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ── /mvp/api/game/gen-scene  GameScene Agent（prod）────────
+// 接收战斗上下文，调用 LLM 生成 Phaser Scene 代码字符串
+// 无需登录（apiKey 由客户端传入），但可按需加鉴权
+
+app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
+  try {
+    const { ctx, apiKey } = req.body
+    if (!ctx)    return res.status(400).json({ error: '缺少 ctx 字段' })
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey 字段' })
+
+    const { generateGameScene } = await import('./ai/gameSceneAgent.js')
+    const sceneCode = await generateGameScene(ctx, apiKey)
+
+    res.json({ sceneCode })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

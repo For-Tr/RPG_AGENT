@@ -1,0 +1,58 @@
+{
+  "meta": {
+    "title": "屠龙者之烬",
+    "author": "VN_Generator",
+    "description": "少年斩下龙首，却发现自己仍在燃烧，直至成灰。",
+    "startScene": "scene_ashes",
+    "bgm": "bgm_melancholy"
+  },
+  "characters": {
+    "boy": {
+      "name": "无名少年",
+      "color": "#FF4500",
+      "description": "火焰中的复仇者"
+    },
+    "dragon": {
+      "name": "枯朽巨龙",
+      "color": "#8B0000",
+      "description": "时代的残党"
+    }
+  },
+  "scenes": {
+    "scene_ashes": {
+      "background": "bg_ruins",
+      "bgm": "bgm_melancholy"
+    },
+    "scene_memory": {
+      "background": "bg_inferno",
+      "bgm": "bgm_battle"
+    },
+    "scene_final": {
+      "background": "bg_sunset",
+      "bgm": "bgm_silence"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_ruins": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1280&q=80",
+      "bg_inferno": "https://images.unsplash.com/photo-1517420704952-d9f39e95b43e?w=1280&q=80",
+      "bg_sunset": "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1280&q=80"
+    },
+    "sprites": {
+      "boy": {
+        "normal": "assets/sprites/boy_normal.png"
+      },
+      "dragon": {
+        "normal": "assets/sprites/dragon_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_melancholy": "assets/audio/bgm_melancholy.mp3",
+      "bgm_battle": "assets/audio/bgm_battle.mp3",
+      "bgm_silence": "assets/audio/bgm_silence.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: scene_ashes\n焦黑的恶龙尸骸横亘在荒原之上，像是一座崩塌的山脉。\n空气中弥漫着硫磺与血腥混合的刺鼻气味，热浪让远处的景象扭曲变形。\n# character: boy tired center\n少年：终于……结束了。\n我松开手中那把卷刃的长剑，剑身落地，发出沉闷的声响。\n但就在这一瞬间，心脏猛地收缩，一股灼热感顺着血管疯狂蔓延。\n这并非胜利的余温，而是某种更疯狂的东西。\n# character: boy panic center\n少年：这是……什么？\n我的双手开始泛红、发光，皮肤下仿佛流淌着滚烫的岩浆。\n并没有结束。屠龙的火焰并没有熄灭，它正在吞噬我。\n剧痛让我跪倒在地，视野被白光吞没。\n# chapter_end: 2\n* [发出撕心裂肺的吼叫] -> choice_scream\n* [死死咬住牙关忍耐] -> choice_endure\n\n=== choice_scream ===\n# character: boy pain center\n少年：啊啊啊啊啊——！\n这一声吼叫打破了荒原的死寂，惊起了远处盘旋的秃鹫。\n伴随着吼声，苍白的烈焰从我口中喷薄而出，点燃了周围的枯草。\n既然这力量无法压制，那就让它烧尽一切吧。\n-> ch1_end\n=== choice_endure ===\n# character: boy endure center\n少年：（不能……不能叫出声……）\n我死死抓住胸口的衣襟，指甲深深嵌入掌心，试图用痛觉对抗体内的燃烧。\n冷汗瞬间浸透了背脊，我在泥泞中蜷缩成团。\n这是屠龙的代价，我必须活下去。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

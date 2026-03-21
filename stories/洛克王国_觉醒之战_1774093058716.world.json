@@ -1,0 +1,66 @@
+{
+  "meta": {
+    "title": "洛克王国：觉醒之战",
+    "author": "VN_Generator",
+    "description": "在熟悉的魔法世界醒来，却面临着未知的严峻挑战。",
+    "startScene": "scene_wake_up",
+    "bgm": "bgm_adventure"
+  },
+  "characters": [
+    {
+      "name": "小洛克",
+      "color": "#FF8C00",
+      "description": "充满勇气的魔法学徒"
+    },
+    {
+      "name": "火花",
+      "color": "#FF4500",
+      "description": "初出茅庐的火系宠物"
+    },
+    {
+      "name": "黑衣人",
+      "color": "#800000",
+      "description": "神秘的黑魔法反派"
+    }
+  ],
+  "scenes": {
+    "scene_wake_up": {
+      "background": "bg_magic_cottage",
+      "bgm": "bgm_adventure"
+    },
+    "scene_plaza": {
+      "background": "bg_royal_plaza",
+      "bgm": "bgm_tense"
+    },
+    "scene_battle": {
+      "background": "bg_battle_arena",
+      "bgm": "bgm_battle"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_magic_cottage": "https://images.unsplash.com/photo-1518709268805-4e9042af9f23?w=1280&q=80",
+      "bg_royal_plaza": "https://images.unsplash.com/photo-1473580044384-7ba9967e16a0?w=1280&q=80",
+      "bg_battle_arena": "https://images.unsplash.com/photo-1519638831568-d9897f54ed69?w=1280&q=80"
+    },
+    "sprites": {
+      "小洛克": {
+        "normal": "assets/sprites/locke_normal.png"
+      },
+      "火花": {
+        "normal": "assets/sprites/spark_normal.png"
+      },
+      "黑衣人": {
+        "normal": "assets/sprites/villain_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_adventure": "assets/audio/adventure_start.mp3",
+      "bgm_tense": "assets/audio/tense_moment.mp3",
+      "bgm_battle": "assets/audio/battle_rock.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: scene_wake_up\n刺眼的阳光穿透树冠，将意识强行拉回现实。\n后脑勺隐隐作痛，我挣扎着从草地上坐起。\n这里不是我的卧室，四周弥漫着奇异的魔法波动。\n# character: 0 anxious right\n神秘女孩：喂！那边那个！快躲开！\n# scene: scene_plaza\n还没等我反应过来，一道黑色的魔法光束击中了我身旁的岩石，碎石飞溅。\n# character: 1 hostile left\n黑衣骑士：哼，竟然还有漏网之鱼，连这只火花一起解决掉！\n# character: 2 injured center\n一只浑身浴火的小红龙正痛苦地低吼着，它的视线与我交汇，似乎在求救。\n神秘女孩：那是我的伙伴！求求你，快把那颗咕噜球扔过去！\n她焦急地向我抛来一颗红白相间的圆球。\n我下意识地接住了它，指尖传来温热的触感。\n# chapter_end: 2\n* [保护火花，向骑士投掷咕噜球] -> choice_fight\n* [情况不对，带着女孩先行撤退] -> choice_flee\n\n=== choice_fight ===\n# character: 0 determined left\n我：既然看到了就不能不管！看招！\n我用力按下按钮，红光一闪，原本虚弱的小龙似乎恢复了些许精神，咆哮着冲向黑衣骑士。\n黑衣骑士：什么？竟然能激发潜能？\n神秘女孩：太棒了！我就知道你可以！\n战斗的胜负似乎在这一刻逆转了。\n-> ch1_end\n=== choice_flee ===\n# character: 0 cautious left\n我：别开玩笑了，我们根本打不过那个大家伙！快跑！\n我一把拉起地上的女孩，向森林深处狂奔。\n黑衣骑士：懦夫，你们跑不掉的！\n身后传来树木倒塌的巨响，虽然狼狈，但至少暂时保住了性命。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}
