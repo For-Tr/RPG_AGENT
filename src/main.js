@@ -1,10 +1,13 @@
 /**
  * main.js
- * 应用入口：故事库展示、AI 生成、游戏启动
+ * 应用入口：故事库展示、游戏启动
+ * prod 环境：仅保留故事库，移除所有 AI 生成入口
  */
 
 import { GameController } from './engine/GameController.js'
-import { generateStory } from './ai/generate.js'
+
+// API 路径前缀：prod 部署在 /mvp 子路由下，dev 直接在根路径
+const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
 
 // ─────────────────────────────────────────────────────────
 // DOM 引用
@@ -12,7 +15,6 @@ import { generateStory } from './ai/generate.js'
 
 const launchScreen    = document.getElementById('launch-screen')
 const gameScreen      = document.getElementById('game-screen')
-const btnGenerate     = document.getElementById('btn-generate')
 const btnSave         = document.getElementById('btn-save')
 const btnLoad         = document.getElementById('btn-load')
 const btnAuto         = document.getElementById('btn-auto')
@@ -21,11 +23,20 @@ const btnHistory      = document.getElementById('btn-history')
 const btnHistoryClose = document.getElementById('btn-history-close')
 const historyPanel    = document.getElementById('history-panel')
 const historyListEl   = document.getElementById('history-list')
-const storyPromptEl   = document.getElementById('story-prompt')
-const apiKeyEl        = document.getElementById('api-key')
-const generateStatus  = document.getElementById('generate-status')
 const storyListEl     = document.getElementById('story-list')
 const libraryCountEl  = document.getElementById('library-count')
+
+// AI 相关 DOM（prod 环境整块移除）
+const btnGenerate    = document.getElementById('btn-generate')
+const storyPromptEl  = document.getElementById('story-prompt')
+const apiKeyEl       = document.getElementById('api-key')
+const generateStatus = document.getElementById('generate-status')
+
+// prod 环境：移除 AI 生成区块 DOM
+if (import.meta.env.PROD) {
+  document.getElementById('ai-divider')?.remove()
+  document.getElementById('ai-form')?.remove()
+}
 
 const gameElements = {
   screen:          gameScreen,
@@ -55,14 +66,16 @@ let isAutoPlay    = false
 
 async function loadStoryList() {
   try {
-    const res = await fetch('/api/stories')
+    const res = await fetch(`${API_BASE}/api/stories`)
     if (!res.ok) throw new Error('接口异常')
     const list = await res.json()
 
     libraryCountEl.textContent = `${list.length} 个故事`
 
     if (list.length === 0) {
-      storyListEl.innerHTML = '<div class="story-empty">还没有故事，AI 生成第一个吧 ✨</div>'
+      storyListEl.innerHTML = import.meta.env.PROD
+        ? '<div class="story-empty">暂无故事</div>'
+        : '<div class="story-empty">还没有故事，AI 生成第一个吧 ✨</div>'
       return
     }
 
@@ -97,12 +110,12 @@ async function playStoryBySlug(slug, title) {
   setStatus(`加载《${title}》…`)
 
   document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = 'none')
-  btnGenerate.disabled = true
+  if (btnGenerate) btnGenerate.disabled = true
 
   try {
     const [worldRes, inkJsonRes] = await Promise.all([
-      fetch(`/stories/${slug}.world.json`),
-      fetch(`/stories/${slug}.ink.json`)
+      fetch(`${API_BASE}/stories/${slug}.world.json`),
+      fetch(`${API_BASE}/stories/${slug}.ink.json`)
     ])
 
     if (!worldRes.ok || !inkJsonRes.ok) throw new Error('故事文件加载失败')
@@ -114,7 +127,7 @@ async function playStoryBySlug(slug, title) {
   } catch (e) {
     setStatus(`❌ ${e.message}`, true)
     document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
-    btnGenerate.disabled = false
+    if (btnGenerate) btnGenerate.disabled = false
   }
 }
 
@@ -212,44 +225,47 @@ btnHistoryClose.addEventListener('click', () => {
   historyPanel.classList.add('hidden')
 })
 
-// AI 生成
-btnGenerate.addEventListener('click', async () => {
-  const prompt = storyPromptEl.value.trim()
-  const apiKey = apiKeyEl.value.trim()
+// AI 生成（仅 dev 环境注册，懒加载模块避免顶层 await）
+if (!import.meta.env.PROD && btnGenerate) {
+  btnGenerate.addEventListener('click', async () => {
+    const prompt = storyPromptEl.value.trim()
+    const apiKey = apiKeyEl.value.trim()
 
-  if (!prompt) { setStatus('❌ 请输入故事设定', true); return }
-  if (!apiKey) { setStatus('❌ 请输入智谱 API Key', true); return }
+    if (!prompt) { setStatus('❌ 请输入故事设定', true); return }
+    if (!apiKey) { setStatus('❌ 请输入智谱 API Key', true); return }
 
-  btnGenerate.disabled = true
-  document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = 'none')
+    btnGenerate.disabled = true
+    document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = 'none')
 
-  try {
-    const { worldJson, inkJson, slug } = await generateStory(
-      prompt,
-      apiKey,
-      (msg) => setStatus(msg)
-    )
+    try {
+      const { generateStory } = await import('./ai/generate.js')
+      const { worldJson, inkJson, slug } = await generateStory(
+        prompt,
+        apiKey,
+        (msg) => setStatus(msg)
+      )
 
-    if (inkJson) {
-      await loadStoryList()
-      await startGame(worldJson, inkJson)
-    } else {
-      setStatus('编译中（不保存）…')
-      const compileRes = await fetch('/api/compile-ink', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ source: worldJson.story?.inkScript || '' })
-      })
-      if (!compileRes.ok) throw new Error('Ink 编译失败，请重试')
-      const fallbackJson = await compileRes.json()
-      await startGame(worldJson, fallbackJson)
+      if (inkJson) {
+        await loadStoryList()
+        await startGame(worldJson, inkJson)
+      } else {
+        setStatus('编译中（不保存）…')
+        const compileRes = await fetch('/api/compile-ink', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ source: worldJson.story?.inkScript || '' })
+        })
+        if (!compileRes.ok) throw new Error('Ink 编译失败，请重试')
+        const fallbackJson = await compileRes.json()
+        await startGame(worldJson, fallbackJson)
+      }
+    } catch (e) {
+      setStatus(`❌ ${e.message}`, true)
+      btnGenerate.disabled = false
+      document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
     }
-  } catch (e) {
-    setStatus(`❌ ${e.message}`, true)
-    btnGenerate.disabled = false
-    document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
-  }
-})
+  })
+}
 
 // 存档
 btnSave.addEventListener('click', () => {
@@ -290,8 +306,8 @@ btnBackLaunch.addEventListener('click', () => {
   historyPanel.classList.add('hidden')
   gameScreen.classList.add('hidden')
   launchScreen.classList.remove('hidden')
-  generateStatus.classList.add('hidden')
-  btnGenerate.disabled = false
+  generateStatus?.classList.add('hidden')
+  if (btnGenerate) btnGenerate.disabled = false
   document.querySelectorAll('.story-card').forEach(c => c.style.pointerEvents = '')
 
   gameElements.background.style.backgroundImage = ''
@@ -311,6 +327,7 @@ btnBackLaunch.addEventListener('click', () => {
 // ─────────────────────────────────────────────────────────
 
 function setStatus(msg, isError = false) {
+  if (!generateStatus) return
   generateStatus.classList.remove('hidden')
   generateStatus.textContent = msg
   generateStatus.style.color = isError ? '#ff7777' : '#7ecfff'

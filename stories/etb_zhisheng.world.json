@@ -1,0 +1,125 @@
+{
+  "meta": {
+    "title": "极昼之下·终止事务所",
+    "author": "AI Scriptwriter",
+    "description": "2376年，永生成为特权，死亡成为程序。终止事务所负责人白生，在一场有组织的自杀潮中，开始触碰那个没有人敢问的问题。",
+    "startScene": "black_void",
+    "bgm": "bgm_void"
+  },
+  "characters": {
+    "bai_sheng": {
+      "name": "白生",
+      "sprite": "bai_sheng",
+      "color": "#7ecfff",
+      "description": "ETB A市终止事务所总负责人，永生者，内心有着难以言说的沉重。"
+    },
+    "li_nan": {
+      "name": "李楠",
+      "sprite": "li_nan",
+      "color": "#b0b0b0",
+      "description": "编号L9657，153岁，两次婚姻均无孕育权，自杀未遂后被编入生命运转中心。"
+    },
+    "shen_yue": {
+      "name": "沈越",
+      "sprite": "shen_yue",
+      "color": "#f5c518",
+      "description": "ETB总局长，三十多岁外貌，右肩佩戴金色太阳徽章，威严而冷静。"
+    },
+    "liya": {
+      "name": "莉娅",
+      "sprite": "liya",
+      "color": "#a8e4c0",
+      "description": "光明医院院长，光明教会教主，极昼系统初始研发人员，二十岁左右外貌，眉眼间带着淡淡的温柔。"
+    },
+    "nun": {
+      "name": "修女",
+      "sprite": "nun",
+      "color": "#e8d5b7",
+      "description": "光明医院的修女，脖子上挂着太阳形挂饰，眼神里满是对太阳神和莉娅院长的崇拜。"
+    },
+    "staff": {
+      "name": "工作人员",
+      "sprite": "staff",
+      "color": "#cccccc",
+      "description": "ETB工作人员，以A市65%的永生率为荣，对自杀者持冷漠态度。"
+    }
+  },
+  "scenes": {
+    "black_void": {
+      "background": "bg_void",
+      "bgm": "bgm_void"
+    },
+    "office_morning": {
+      "background": "bg_office",
+      "bgm": "bgm_ambient"
+    },
+    "hospital_exterior": {
+      "background": "bg_hospital_out",
+      "bgm": "bgm_holy"
+    },
+    "hospital_interior": {
+      "background": "bg_hospital_in",
+      "bgm": "bgm_holy"
+    },
+    "hospital_lab": {
+      "background": "bg_hospital_lab",
+      "bgm": "bgm_ambient"
+    },
+    "life_center": {
+      "background": "bg_life_center",
+      "bgm": "bgm_tense"
+    },
+    "rainy_city": {
+      "background": "bg_rainy_city",
+      "bgm": "bgm_rain"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_void": "https://images.unsplash.com/photo-1462331940025-496dfbfc7564?w=1280&q=80",
+      "bg_office": "https://images.unsplash.com/photo-1497366216548-37526070297c?w=1280&q=80",
+      "bg_hospital_out": "https://images.unsplash.com/photo-1519494026892-80bbd2d6fd0d?w=1280&q=80",
+      "bg_hospital_in": "https://images.unsplash.com/photo-1586773860418-d37222d8fce3?w=1280&q=80",
+      "bg_hospital_lab": "https://images.unsplash.com/photo-1576086213369-97a306d36557?w=1280&q=80",
+      "bg_life_center": "https://images.unsplash.com/photo-1504328345606-18bbc8c9d7d1?w=1280&q=80",
+      "bg_rainy_city": "https://images.unsplash.com/photo-1428908728789-d2de25dbd4e2?w=1280&q=80"
+    },
+    "sprites": {
+      "bai_sheng": {
+        "normal": "assets/sprites/bai_sheng_normal.png",
+        "thinking": "assets/sprites/bai_sheng_thinking.png",
+        "sad": "assets/sprites/bai_sheng_sad.png",
+        "determined": "assets/sprites/bai_sheng_determined.png"
+      },
+      "li_nan": {
+        "disheveled": "assets/sprites/li_nan_disheveled.png",
+        "angry": "assets/sprites/li_nan_angry.png",
+        "sad": "assets/sprites/li_nan_sad.png",
+        "tired": "assets/sprites/li_nan_tired.png"
+      },
+      "shen_yue": {
+        "serious": "assets/sprites/shen_yue_serious.png",
+        "normal": "assets/sprites/shen_yue_normal.png"
+      },
+      "liya": {
+        "working": "assets/sprites/liya_working.png",
+        "normal": "assets/sprites/liya_normal.png",
+        "smile": "assets/sprites/liya_smile.png"
+      },
+      "nun": {
+        "normal": "assets/sprites/nun_normal.png",
+        "smile": "assets/sprites/nun_smile.png"
+      },
+      "staff": {
+        "normal": "assets/sprites/staff_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_void": "assets/audio/bgm_void.ogg",
+      "bgm_ambient": "assets/audio/bgm_ambient.ogg",
+      "bgm_tense": "assets/audio/bgm_tense.ogg",
+      "bgm_holy": "assets/audio/bgm_holy.ogg",
+      "bgm_rain": "assets/audio/bgm_rain.ogg"
+    }
+  }
+}

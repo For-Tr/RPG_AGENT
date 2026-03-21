@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI 视觉小说引擎</title>
+  <title>视觉小说</title>
   <link rel="stylesheet" href="/public/css/style.css" />
 </head>
 <body>
@@ -11,8 +11,8 @@
   <!-- 启动画面 -->
   <div id="launch-screen" class="launch-screen">
     <div class="launch-inner">
-      <h1 class="launch-title">AI 视觉小说</h1>
-      <p class="launch-subtitle">由 AI 生成的剧情世界</p>
+      <h1 class="launch-title">视觉小说</h1>
+      <p class="launch-subtitle">沉浸式互动故事体验</p>
 
       <!-- 故事库 -->
       <div class="library-section">
@@ -25,11 +25,11 @@
         </div>
       </div>
 
-      <!-- 分隔线 -->
-      <div class="divider"><span>或者 AI 生成新故事</span></div>
+      <!-- 分隔线（仅 dev 可见，prod 由 JS 移除） -->
+      <div id="ai-divider" class="divider"><span>或者 AI 生成新故事</span></div>
 
-      <!-- 生成表单 -->
-      <div class="launch-form">
+      <!-- 生成表单（仅 dev 可见，prod 由 JS 移除） -->
+      <div id="ai-form" class="launch-form">
         <div class="form-group">
           <label>输入你的故事设定（世界观、角色、情节）</label>
           <textarea id="story-prompt" rows="4" placeholder="例如：一个蒸汽朋克风格的世界，主角是一名侦探，在调查神秘失踪案时，发现了关于城市统治者的惊天秘密…"></textarea>

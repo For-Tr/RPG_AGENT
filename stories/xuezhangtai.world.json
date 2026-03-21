@@ -1,0 +1,97 @@
+{
+  "meta": {
+    "title": "雪中悍刀行·禄球儿",
+    "author": "AI Scriptwriter",
+    "description": "北凉王府中，一段关于羁绊与守护的往事。义与情，生与死，你要如何抉择？",
+    "startScene": "prologue",
+    "bgm": "melancholy"
+  },
+  "characters": {
+    "xu_fengnian": {
+      "name": "徐凤年",
+      "sprite": "xu_fengnian",
+      "color": "#4A90D9",
+      "description": "北凉世子，外表纨绔，内心深沉"
+    },
+    "chu_lushan": {
+      "name": "褚禄山",
+      "sprite": "chu_lushan",
+      "color": "#C47A3A",
+      "description": "徐骁义子，人称禄球儿，身形臃肿却忠心耿耿"
+    },
+    "xu_xiao": {
+      "name": "徐骁",
+      "sprite": "xu_xiao",
+      "color": "#8B0000",
+      "description": "北凉王，天下第一武夫，徐凤年之父"
+    }
+  },
+  "scenes": {
+    "prologue": {
+      "background": "bg_border_wall",
+      "bgm": "melancholy"
+    },
+    "courtyard": {
+      "background": "courtyard_snow",
+      "bgm": "melancholy"
+    },
+    "hall": {
+      "background": "hall_interior",
+      "bgm": "tension"
+    },
+    "memory": {
+      "background": "memory_flashback",
+      "bgm": "nostalgic"
+    },
+    "memory_training": {
+      "background": "bg_training_ground",
+      "bgm": "nostalgic"
+    },
+    "courtyard_night": {
+      "background": "courtyard_night",
+      "bgm": "melancholy"
+    },
+    "border_wall": {
+      "background": "bg_border_wall",
+      "bgm": "tension"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "courtyard_snow":   "https://images.unsplash.com/photo-1548777123-e216912df7d8?w=1280&q=80",
+      "hall_interior":    "https://images.unsplash.com/photo-1582555172866-f73bb12a2ab3?w=1280&q=80",
+      "memory_flashback": "https://images.unsplash.com/photo-1513836279014-a89f7a76ae86?w=1280&q=80",
+      "courtyard_night":  "https://images.unsplash.com/photo-1475274047050-1d0c0975c63e?w=1280&q=80",
+      "bg_border_wall":   "https://images.unsplash.com/photo-1464822759023-fed622ff2c3b?w=1280&q=80",
+      "bg_training_ground":"https://images.unsplash.com/photo-1506905925346-21bda4d32df4?w=1280&q=80"
+    },
+    "sprites": {
+      "xu_fengnian": {
+        "normal":     "assets/sprites/xu_fengnian_normal.png",
+        "sad":        "assets/sprites/xu_fengnian_sad.png",
+        "shocked":    "assets/sprites/xu_fengnian_shocked.png",
+        "determined": "assets/sprites/xu_fengnian_determined.png",
+        "angry":      "assets/sprites/xu_fengnian_angry.png"
+      },
+      "chu_lushan": {
+        "normal":  "assets/sprites/chu_lushan_normal.png",
+        "gentle":  "assets/sprites/chu_lushan_gentle.png",
+        "sad":     "assets/sprites/chu_lushan_sad.png",
+        "loyal":   "assets/sprites/chu_lushan_loyal.png",
+        "shocked": "assets/sprites/chu_lushan_shocked.png",
+        "serious": "assets/sprites/chu_lushan_serious.png"
+      },
+      "xu_xiao": {
+        "normal":  "assets/sprites/xu_xiao_normal.png",
+        "serious": "assets/sprites/xu_xiao_serious.png"
+      }
+    },
+    "audio": {
+      "melancholy": "assets/audio/melancholy.ogg",
+      "tension":    "assets/audio/tension.ogg",
+      "nostalgic":  "assets/audio/nostalgic.ogg",
+      "wind":       "assets/audio/wind.ogg",
+      "battle":     "assets/audio/battle.ogg"
+    }
+  }
+}

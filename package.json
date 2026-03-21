@@ -3,20 +3,28 @@
   "version": "0.1.0",
   "description": "AI-driven visual novel engine powered by Ink scripting",
   "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
     "compile-ink": "node scripts/compile-ink.js",
-    "server": "node src/server.js",
-    "start": "npm run compile-ink && npm run dev"
+    "start": "node src/server.js",
+    "deploy": "npm run compile-ink && npm run build && npm run start",
+    "deploy:build": "npm run compile-ink && npm run build",
+    "build:prod": "npm run compile-ink && VITE_BASE=/mvp/ vite build"
   },
   "dependencies": {
-    "inkjs": "^2.3.0",
-    "openai": "^4.28.0",
-    "js-yaml": "^4.1.0"
+    "express": "^4.22.1",
+    "inkjs": "^2.3.0"
   },
   "devDependencies": {
-    "vite": "^5.1.0"
+    "js-yaml": "^4.1.0",
+    "openai": "^4.28.0",
+    "terser": "^5.46.1",
+    "vite": "^5.1.0",
+    "vite-plugin-compression": "^0.5.1"
   }
 }

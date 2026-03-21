@@ -27,6 +27,8 @@ function readBody(req) {
 export default defineConfig({
   root: '.',
   publicDir: 'public',
+  // prod 构建时所有静态资源以 /mvp/ 为 base，匹配 Nginx 的 /mvp/ 转发
+  base: process.env.VITE_BASE || '/',
   plugins: [
     {
       name: 'dev-api',
@@ -82,14 +84,25 @@ export default defineConfig({
 
             // 编译 Ink → JSON
             const { Compiler } = await import('inkjs/full')
-            const compiler = new Compiler(fixedScript)
-            const story = compiler.Compile()
+            let story
+            try {
+              const compiler = new Compiler(fixedScript)
+              story = compiler.Compile()
+            } catch (compileErr) {
+              // 把 ink 源码前 30 行也一起返回，方便定位问题
+              const preview = fixedScript.split('\n').slice(0, 30).join('\n')
+              sendJson(res, 500, {
+                error: `Ink 编译失败: ${compileErr.message}`,
+                inkPreview: preview
+              })
+              return
+            }
             const inkJsonStr = story.ToJson()
 
             // 写入文件
             writeFileSync(join(STORIES_DIR, `${slug}.world.json`), JSON.stringify(worldJson, null, 2), 'utf-8')
             writeFileSync(join(STORIES_DIR, `${slug}.ink.json`), inkJsonStr, 'utf-8')
-            writeFileSync(join(STORIES_DIR, `${slug}.ink`), inkScript, 'utf-8')
+            writeFileSync(join(STORIES_DIR, `${slug}.ink`), fixedScript, 'utf-8')
 
             sendJson(res, 200, { slug, inkJson: JSON.parse(inkJsonStr) })
           } catch (e) {
@@ -162,7 +175,52 @@ export default defineConfig({
   server: {
     port: 5173
   },
+
   build: {
-    outDir: 'dist'
+    outDir: 'dist',
+    // 不生成 sourcemap，防止源码泄露
+    sourcemap: false,
+
+    // 使用 terser 进行代码混淆压缩
+    minify: 'terser',
+    terserOptions: {
+      compress: {
+        // 删除 console.log
+        drop_console: true,
+        drop_debugger: true,
+        // 内联常量
+        passes: 2
+      },
+      mangle: {
+        // 混淆变量名、函数名
+        toplevel: true,
+        // 保留类名（inkjs 内部依赖反射，不能混淆）
+        keep_classnames: true,
+        keep_fnames: false
+      },
+      format: {
+        // 去掉注释
+        comments: false
+      }
+    },
+
+    // chunk 拆分策略：引擎、AI、第三方分别打包
+    rollupOptions: {
+      output: {
+        // 隐藏原始文件名（防止逆向）
+        entryFileNames:   'assets/[hash].js',
+        chunkFileNames:   'assets/[hash].js',
+        assetFileNames:   'assets/[hash].[ext]',
+
+        manualChunks(id) {
+          // inkjs 单独打包（体积大，缓存友好）
+          if (id.includes('inkjs')) return 'ink-runtime'
+          // AI 生成模块单独打包（prod 构建时被 tree-shake，不会出现在 bundle 中）
+          if (id.includes('/ai/generate')) return 'ai-gen'
+          // 其余 node_modules 统一打包
+          if (id.includes('node_modules')) return 'vendor'
+        }
+      }
+    }
   }
 })

@@ -1,137 +1,114 @@
 /**
  * server.js
- * 轻量 Node.js 服务器
- * - 提供前端静态文件服务
- * - 提供 /api/compile-ink 接口：将 Ink 源码编译为 inkjs JSON
+ * 生产环境服务器（Express）
+ * - 提供 dist/ 前端静态文件，挂载在 /mvp/ 下
+ * - 提供 /mvp/api/stories        GET  故事库列表
+ * - 提供 /mvp/stories/*          GET  故事 JSON 文件
+ *
+ * 注：/api/save-story 和 /api/compile-ink 仅在 dev 环境（vite.config.js）提供，
+ *     生产服务器不暴露任何 AI 相关接口。
+ *
+ * 启动：node src/server.js
+ * 环境变量：
+ *   PORT=3000        监听端口（默认 3000）
+ *   STORIES_DIR      故事存储目录（默认 <项目根>/stories）
  */
 
-import { createServer } from 'http'
-import { readFileSync, existsSync } from 'fs'
-import { join, extname } from 'path'
+import express from 'express'
+import { createReadStream, existsSync, readdirSync, readFileSync, mkdirSync } from 'fs'
+import { join, dirname } from 'path'
 import { fileURLToPath } from 'url'
-import { dirname } from 'path'
-import { execSync } from 'child_process'
-import { tmpdir } from 'os'
-import { writeFileSync, unlinkSync } from 'fs'
-import { randomUUID } from 'crypto'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
-const ROOT = join(__dirname, '..')
+const ROOT        = join(__dirname, '..')
+const DIST        = join(ROOT, 'dist')
+const STORIES_DIR = process.env.STORIES_DIR || join(ROOT, 'stories')
+const PORT        = process.env.PORT || 3000
+const BASE        = '/mvp'
 
-const PORT = process.env.PORT || 3000
+mkdirSync(STORIES_DIR, { recursive: true })
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.css':  'text/css',
-  '.js':   'application/javascript',
-  '.json': 'application/json',
-  '.png':  'image/png',
-  '.jpg':  'image/jpeg',
-  '.svg':  'image/svg+xml',
-  '.ogg':  'audio/ogg',
-  '.mp3':  'audio/mpeg',
-  '.woff2':'font/woff2',
-  '.ico':  'image/x-icon'
-}
+const app = express()
 
-function serveStatic(res, filePath) {
-  if (!existsSync(filePath)) return false
-  const ext = extname(filePath)
-  const mime = MIME[ext] || 'application/octet-stream'
-  const content = readFileSync(filePath)
-  res.writeHead(200, { 'Content-Type': mime })
-  res.end(content)
-  return true
-}
+// ── 中间件 ────────────────────────────────────────────────
 
-function sendJson(res, status, data) {
-  const body = JSON.stringify(data)
-  res.writeHead(status, {
-    'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*'
-  })
-  res.end(body)
-}
+app.use(express.json({ limit: '2mb' }))
 
-// 编译 Ink → JSON
-// 依赖：inklecate（官方命令行编译器）或 inkjs 的 compiler
-function compileInkSource(source) {
-  // 方案一：使用 inklecate（需要安装 Mono 或 .NET）
-  // 方案二：使用 inkjs 的内置编译器（推荐）
+// CORS
+app.use((req, res, next) => {
+  res.setHeader('Access-Control-Allow-Origin', '*')
+  res.setHeader('Access-Control-Allow-Methods', 'GET,OPTIONS')
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type')
+  if (req.method === 'OPTIONS') return res.sendStatus(204)
+  next()
+})
+
+// ── /mvp/api/stories  GET ─────────────────────────────────
+
+app.get(`${BASE}/api/stories`, (req, res) => {
   try {
-    const { Compiler } = require('inkjs/full')
-    const compiler = new Compiler(source)
-    return compiler.Compile().ToJson()
-  } catch {
-    // 动态 import fallback
-    const tmp = join(tmpdir(), `${randomUUID()}.ink`)
-    writeFileSync(tmp, source, 'utf-8')
-    try {
-      const out = execSync(`npx inkjs-compiler "${tmp}"`, { encoding: 'utf-8' })
-      unlinkSync(tmp)
-      return JSON.parse(out)
-    } catch (e) {
-      unlinkSync(tmp)
-      throw new Error('Ink 编译失败: ' + e.message)
-    }
-  }
-}
+    const files      = readdirSync(STORIES_DIR)
+    const worldFiles = files.filter(f => f.endsWith('.world.json'))
 
-// ─────────────────────────────────────────────────────────
-// HTTP 服务器
-// ─────────────────────────────────────────────────────────
-
-const server = createServer(async (req, res) => {
-  const url = new URL(req.url, `http://localhost:${PORT}`)
-  const pathname = url.pathname
-
-  // CORS preflight
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'POST', 'Access-Control-Allow-Headers': 'Content-Type' })
-    res.end()
-    return
-  }
-
-  // API: 编译 Ink 脚本
-  if (pathname === '/api/compile-ink' && req.method === 'POST') {
-    let body = ''
-    req.on('data', d => body += d)
-    req.on('end', () => {
+    const list = worldFiles.map(f => {
       try {
-        const { source } = JSON.parse(body)
-        if (!source) return sendJson(res, 400, { error: '缺少 source 参数' })
-        const inkJson = compileInkSource(source)
-        sendJson(res, 200, inkJson)
-      } catch (e) {
-        sendJson(res, 500, { error: e.message })
-      }
+        const world       = JSON.parse(readFileSync(join(STORIES_DIR, f), 'utf-8'))
+        const slug        = f.replace('.world.json', '')
+        const inkJsonPath = join(STORIES_DIR, `${slug}.ink.json`)
+        const ts          = parseInt(slug.split('_').pop())
+        return {
+          slug,
+          title:       world.meta?.title       || slug,
+          description: world.meta?.description || '',
+          author:      world.meta?.author      || '',
+          hasInk:      existsSync(inkJsonPath),
+          createdAt:   isNaN(ts) ? null : ts
+        }
+      } catch { return null }
+    }).filter(Boolean)
+
+    list.sort((a, b) => {
+      if (a.createdAt === null && b.createdAt === null) return 0
+      if (a.createdAt === null) return 1
+      if (b.createdAt === null) return -1
+      return b.createdAt - a.createdAt
     })
-    return
-  }
 
-  // 静态文件服务
-  let filePath
-  if (pathname === '/' || pathname === '/index.html') {
-    filePath = join(ROOT, 'index.html')
-  } else {
-    filePath = join(ROOT, pathname)
-  }
-
-  if (!serveStatic(res, filePath)) {
-    // SPA fallback
-    const indexPath = join(ROOT, 'index.html')
-    if (existsSync(indexPath)) {
-      const content = readFileSync(indexPath)
-      res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-      res.end(content)
-    } else {
-      res.writeHead(404)
-      res.end('Not Found')
-    }
+    res.json(list)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
   }
 })
 
-server.listen(PORT, () => {
-  console.log(`\n🎭 AI 视觉小说引擎已启动`)
-  console.log(`   http://localhost:${PORT}\n`)
+// ── /mvp/stories/*  静态故事文件 ─────────────────────────
+
+app.get(`${BASE}/stories/*`, (req, res) => {
+  const filePath = join(STORIES_DIR, decodeURIComponent(req.params[0]))
+  if (!existsSync(filePath)) return res.status(404).json({ error: 'Not found' })
+
+  const mime = filePath.endsWith('.json') ? 'application/json' : 'text/plain'
+  res.setHeader('Content-Type', mime)
+  createReadStream(filePath).pipe(res)
+})
+
+// ── 前端静态文件（dist/），挂载在 /mvp/ ──────────────────
+
+if (existsSync(DIST)) {
+  app.use(BASE, express.static(DIST))
+  // SPA fallback：所有 /mvp/* 未匹配的路径都返回 index.html
+  app.get(`${BASE}/*`, (req, res) => {
+    res.sendFile(join(DIST, 'index.html'))
+  })
+} else {
+  app.get(BASE, (req, res) => {
+    res.status(503).send('前端尚未构建，请先运行 npm run build')
+  })
+}
+
+// ── 启动 ──────────────────────────────────────────────────
+
+app.listen(PORT, '0.0.0.0', () => {
+  console.log(`\n🎭 视觉小说引擎已启动`)
+  console.log(`   http://0.0.0.0:${PORT}${BASE}`)
+  console.log(`   故事目录: ${STORIES_DIR}\n`)
 })
