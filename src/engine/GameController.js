@@ -54,6 +54,10 @@ export class GameController {
     // 结构：[{ chapterNum, choiceText, contextText }]
     this._storyHistory = []
 
+    // 近期对话历史（用于游戏场景上下文构建）
+    // 每帧有文字时追加，最多保留最近 20 条
+    this._dialogueHistory = []
+
     // 历史面板回调
     this.onCheckpointUpdate = null   // (checkpoints) => void
 
@@ -106,6 +110,7 @@ export class GameController {
       })
     }
 
+    // 先清除旧事件监听（如果有的话），再重新绑定
     this.destroy()
 
     this._onKeydown = (e) => {
@@ -173,7 +178,12 @@ export class GameController {
     for (const tag of frame.tags) {
       if (tag.type === 'scene') this._lastScene = tag.sceneId
     }
-    if (frame.text) this._lastText = frame.text
+    if (frame.text) {
+      this._lastText = frame.text
+      // 追加到近期对话历史（最多保留 20 条，用于游戏场景上下文）
+      this._dialogueHistory.push(frame.text)
+      if (this._dialogueHistory.length > 20) this._dialogueHistory.shift()
+    }
 
     // game tag：若当前帧有文字则先渲染，无文字则直接启动游戏场景
     if (gameTag) {

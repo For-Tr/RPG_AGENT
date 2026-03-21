@@ -1,0 +1,130 @@
+{
+  "meta": {
+    "title": "月球之约",
+    "author": "NightCity Studios",
+    "description": "在夜之城的霓虹与血火中，你能否兑现那个带Lucy去月球的承诺？",
+    "startScene": "prologue",
+    "bgm": "bgm_main"
+  },
+  "characters": {
+    "protagonist": {
+      "name": "你",
+      "color": "#FF6B35",
+      "description": "新晋边缘行者，怀揣梦想"
+    },
+    "lucy": {
+      "name": "露西",
+      "color": "#FF69B4",
+      "description": "神秘黑客，向往月球"
+    },
+    "rebecca": {
+      "name": "丽贝卡",
+      "color": "#FF1493",
+      "description": "火力全开的暴躁萝莉"
+    },
+    "maine": {
+      "name": "缅因",
+      "color": "#FF8C00",
+      "description": "佣兵团老大，重情重义"
+    },
+    "kiwi": {
+      "name": "奇异果",
+      "color": "#FFA07A",
+      "description": "资深黑客，露西的伙伴"
+    },
+    "falco": {
+      "name": "法尔科",
+      "color": "#CD853F",
+      "description": "可靠的车手，永远的后援"
+    }
+  },
+  "scenes": {
+    "prologue": {
+      "background": "bg_nightcity_skyline",
+      "bgm": "bgm_main"
+    },
+    "meet_lucy": {
+      "background": "bg_megabuilding",
+      "bgm": "bgm_melancholy"
+    },
+    "moon_vedge": {
+      "background": "bg_moon_virtual",
+      "bgm": "bgm_dreamy"
+    },
+    "hideout": {
+      "background": "bg_hideout",
+      "bgm": "bgm_tension"
+    },
+    "mission_briefing": {
+      "background": "bg_hideout",
+      "bgm": "bgm_action"
+    },
+    "arasaki_tower": {
+      "background": "bg_corpo_tower",
+      "bgm": "bgm_danger"
+    },
+    "confrontation": {
+      "background": "bg_arasaka_interior",
+      "bgm": "bgm_boss"
+    },
+    "sacrifice": {
+      "background": "bg_arasaka_rooftop",
+      "bgm": "bgm_sad"
+    },
+    "moon_ending": {
+      "background": "bg_moon_real",
+      "bgm": "bgm_ending"
+    },
+    "epilogue": {
+      "background": "bg_nightcity_sunset",
+      "bgm": "bgm_melancholy"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_nightcity_skyline": "https://images.unsplash.com/photo-1545486332-9e0999c535b2?w=1280&q=80",
+      "bg_megabuilding": "https://images.unsplash.com/photo-1480714378408-67cf0d13bc1b?w=1280&q=80",
+      "bg_moon_virtual": "https://images.unsplash.com/photo-1446776811953-b23d57bd21aa?w=1280&q=80",
+      "bg_hideout": "https://images.unsplash.com/photo-1497366216548-37526070297c?w=1280&q=80",
+      "bg_corpo_tower": "https://images.unsplash.com/photo-1486406146926-c627a92ad1ab?w=1280&q=80",
+      "bg_arasaka_interior": "https://images.unsplash.com/photo-1497366811353-6870744d04b2?w=1280&q=80",
+      "bg_arasaka_rooftop": "https://images.unsplash.com/photo-1534796636912-3b95b3ab5986?w=1280&q=80",
+      "bg_moon_real": "https://images.unsplash.com/photo-1454789548928-9efd52dc4031?w=1280&q=80",
+      "bg_nightcity_sunset": "https://images.unsplash.com/photo-1507400492013-162706c8c05e?w=1280&q=80"
+    },
+    "sprites": {
+      "protagonist": {
+        "normal": "assets/sprites/protagonist_normal.png"
+      },
+      "lucy": {
+        "normal": "assets/sprites/lucy_normal.png"
+      },
+      "rebecca": {
+        "normal": "assets/sprites/rebecca_normal.png"
+      },
+      "maine": {
+        "normal": "assets/sprites/maine_normal.png"
+      },
+      "kiwi": {
+        "normal": "assets/sprites/kiwi_normal.png"
+      },
+      "falco": {
+        "normal": "assets/sprites/falco_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_main": "assets/audio/bgm_nightcity.mp3",
+      "bgm_melancholy": "assets/audio/bgm_melancholy.mp3",
+      "bgm_dreamy": "assets/audio/bgm_dreamy.mp3",
+      "bgm_tension": "assets/audio/bgm_tension.mp3",
+      "bgm_action": "assets/audio/bgm_action.mp3",
+      "bgm_danger": "assets/audio/bgm_danger.mp3",
+      "bgm_boss": "assets/audio/bgm_boss.mp3",
+      "bgm_sad": "assets/audio/bgm_sad.mp3",
+      "bgm_ending": "assets/audio/bgm_ending.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: prologue\n夜之城的霓虹在脚下汇聚成一片肮脏的光海，全息广告牌的噪点在雨中闪烁。\n# character: lucy sad right\n我站在高楼边缘，雨水顺着义体接口流下，带来一丝虚假的刺痛感。\n旁边那个穿着红白夹克的女孩正望着天空，眼神空洞得像是在寻找什么。\n那是露西。在这个该死的世界里，她是唯一的真实。\nLucy：又是这种天气……在这个城市，连雨水都带着铁锈味。\n她似乎察觉到了我的视线，转过头，红白色的光学义眼微微亮起。\n我深吸一口气，肺部充满了机油的气息。脑海中闪过无数个结局，但这一次，我绝不会让悲剧重演。\nLucy：怎么了？大卫……你的表情很奇怪。\n她的声音带着一丝不易察觉的颤抖，似乎在害怕打破这片刻的宁静。\n# chapter_end: 2\n* [紧紧握住她的手] 没什么，只是觉得今晚的月亮很美。 -> choice_hold_hand\n* [看向远处的荒坂塔] 我在想，我们要怎么活下去。 -> choice_survive\n\n=== choice_hold_hand ===\n# character: lucy blush right\n我伸出手，紧紧握住了她冰凉的手掌。\n我：只要我们还在一起，就能去任何地方。哪怕是月球。\n露西愣了一下，随后嘴角勾起一抹极淡的微笑，手指轻轻回扣。\nLucy：笨蛋……那是很远的地方啊。\n-> ch1_end\n=== choice_survive ===\n# character: lucy serious right\n我移开视线，盯着远处那个庞然大物，它是这座城市的毒瘤，也是欲望的源泉。\n我：如果不干一票大的，我们永远只能在这个泥潭里打滚。\n露西的眼神瞬间冷了下来，她抽回了看向月亮的目光。\nLucy：也是。这就是夜之城的生活方式。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

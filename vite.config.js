@@ -575,13 +575,15 @@ export default defineConfig({
             const user = devExtractUser(req)
             if (!user) return sendJson(res, 401, { error: '请先登录' })
 
-            const { slug, inkState, checkpoints, lastScene, lastText, idSeq, currentScript } = JSON.parse(body)
+            const { slug, inkState, checkpoints, lastScene, lastText, idSeq, currentScript,
+                    currentChapterNum, pendingNextChapterNum } = JSON.parse(body)
             if (!slug) return sendJson(res, 400, { error: '缺少 slug' })
 
             const dbStory = storyDb.findByUserIdAndSlug(user.id, slug)
             if (!dbStory) return sendJson(res, 404, { error: '故事不存在' })
 
-            saveDb.upsert({ userId: user.id, storyId: dbStory.id, inkState, checkpoints, lastScene, lastText, idSeq, currentScript })
+            saveDb.upsert({ userId: user.id, storyId: dbStory.id, inkState, checkpoints, lastScene, lastText, idSeq, currentScript,
+                            currentChapterNum, pendingNextChapterNum })
             sendJson(res, 200, { ok: true })
           } catch (e) {
             sendJson(res, 500, { error: e.message })
@@ -605,13 +607,15 @@ export default defineConfig({
             if (!save) return sendJson(res, 404, { error: '没有存档' })
 
             sendJson(res, 200, {
-              inkState:      JSON.parse(save.ink_state),
-              checkpoints:   JSON.parse(save.checkpoints),
-              lastScene:     save.last_scene,
-              lastText:      save.last_text,
-              idSeq:         save.id_seq,
-              currentScript: save.current_script,
-              savedAt:       save.saved_at
+              inkState:           JSON.parse(save.ink_state),
+              checkpoints:        JSON.parse(save.checkpoints),
+              lastScene:          save.last_scene,
+              lastText:           save.last_text,
+              idSeq:              save.id_seq,
+              currentScript:      save.current_script,
+              currentChapterNum:  save.current_chapter_num  || 1,
+              pendingNextChapter: save.pending_next_chapter || 2,
+              savedAt:            save.saved_at
             })
           } catch (e) {
             sendJson(res, 500, { error: e.message })

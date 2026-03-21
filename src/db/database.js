@@ -106,7 +106,7 @@ function initSchema(db) {
   `)
 
   // 热迁移：为旧数据库添加新字段（已有时忽略）
-  const db = getDb()
+  // 注意：此处直接使用传入的 db 参数，不能调用 getDb()，否则会递归
   const cols = db.prepare(`PRAGMA table_info(user_saves)`).all().map(c => c.name)
   if (!cols.includes('current_chapter_num')) {
     db.prepare(`ALTER TABLE user_saves ADD COLUMN current_chapter_num INTEGER NOT NULL DEFAULT 1`).run()

@@ -387,12 +387,14 @@ btnLoad.addEventListener('click', async () => {
       if (res.ok) {
         const saveData = await res.json()
         controller.load(JSON.stringify({
-          inkState:      saveData.inkState,
-          checkpoints:   saveData.checkpoints,
-          lastScene:     saveData.lastScene,
-          lastText:      saveData.lastText,
-          idSeq:         saveData.idSeq,
-          currentScript: saveData.currentScript
+          inkState:           saveData.inkState,
+          checkpoints:        saveData.checkpoints,
+          lastScene:          saveData.lastScene,
+          lastText:           saveData.lastText,
+          idSeq:              saveData.idSeq,
+          currentScript:      saveData.currentScript,
+          currentChapterNum:  saveData.currentChapterNum,
+          pendingNextChapter: saveData.pendingNextChapter
         }))
         showToast('已读取云端存档 ☁️')
         return

@@ -1,0 +1,72 @@
+{
+  "meta": {
+    "title": "极速狂飙：F1传奇",
+    "author": "VN_Generator",
+    "description": "一名年轻车手在F1赛场上挑战极限、追逐冠军的极速人生。",
+    "startScene": "scene_garage",
+    "bgm": "bgm_tension"
+  },
+  "characters": {
+    "player": {
+      "name": "你",
+      "color": "#FF4500",
+      "description": "天赋异禀的新人车手"
+    },
+    "engineer": {
+      "name": "安娜",
+      "color": "#FF69B4",
+      "description": "冷静的首席工程师"
+    },
+    "rival": {
+      "name": "罗西",
+      "color": "#FFD700",
+      "description": "傲慢的卫冕冠军"
+    }
+  },
+  "scenes": {
+    "scene_garage": {
+      "background": "bg_garage",
+      "bgm": "bgm_tension"
+    },
+    "scene_pitlane": {
+      "background": "bg_pitlane",
+      "bgm": "bgm_ambient"
+    },
+    "scene_cockpit": {
+      "background": "bg_cockpit",
+      "bgm": "bgm_race"
+    },
+    "scene_podium": {
+      "background": "bg_podium",
+      "bgm": "bgm_victory"
+    }
+  },
+  "assets": {
+    "backgrounds": {
+      "bg_garage": "https://images.unsplash.com/photo-1596450514735-111a2b48ea0e?w=1280&q=80",
+      "bg_pitlane": "https://images.unsplash.com/photo-1504707748692-419802cf639d?w=1280&q=80",
+      "bg_cockpit": "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?w=1280&q=80",
+      "bg_podium": "https://images.unsplash.com/photo-1546519638-68e109498ffc?w=1280&q=80"
+    },
+    "sprites": {
+      "player": {
+        "normal": "assets/sprites/player_normal.png"
+      },
+      "engineer": {
+        "normal": "assets/sprites/engineer_normal.png"
+      },
+      "rival": {
+        "normal": "assets/sprites/rival_normal.png"
+      }
+    },
+    "audio": {
+      "bgm_tension": "assets/audio/bgm_tension.mp3",
+      "bgm_ambient": "assets/audio/bgm_ambient.mp3",
+      "bgm_race": "assets/audio/bgm_race.mp3",
+      "bgm_victory": "assets/audio/bgm_victory.mp3"
+    }
+  },
+  "story": {
+    "inkScript": "-> ch1_start\n\n=== ch1_start ===\n# scene: scene_garage\n周围是引擎预热时特有的燃油味，那是令人上瘾的危险香水。\n维修站的红灯熄灭，千斤顶撤去，我的赛车像一头被唤醒的猛兽，发出低沉的咆哮。\n这是新赛季的揭幕战，也是我坐进这辆顶级赛车后的第一次正式出场。\n\n# character: engineer serious left\n工程师：无线电检查。听得见吗？今天是硬仗，保持专注。\n\n我握紧方向盘，感受着透过手套传来的细微震动。\n\n# character: player focused center\n我：收到。轮胎温度正在上升，我已经迫不及待了。\n\n# scene: scene_pitlane\n赛车驶出维修区，瞬间加速，周围的景色化作模糊的光影。\n就在进入第一个弯道时，队里的头号竞争对手突然出现在我的盲区。\n\n# character: rival smirk right\n对手：别以为你是新人我就会让着你，在这个圈子，速度就是一切。\n\n他驾驶的赛车强行挤占了我的行车线，逼得我不得不做出反应。\n# chapter_end: 2\n* [绝不退让，撞过去也要守住位置] -> choice_aggressive\n* [稳妥起见，稍微放慢入弯速度] -> choice_safe\n\n=== choice_aggressive ===\n我猛打方向，赛车甚至压到了路肩，车身剧烈颠簸。\n我：想超我？下辈子吧！\n\n两辆赛车的轮胎甚至发生了轻微的摩擦，但我守住了位置，并在直道上进一步拉开了距离。\n-> ch1_end\n=== choice_safe ===\n我轻点刹车，让出内线，利用出弯的牵引力紧紧咬住他的尾流。\n我：现在的退让是为了最后的绝杀。\n\n虽然失去了位置，但我保住了轮胎磨损，为最后的冲刺留下了余地。\n-> ch1_end\n=== ch1_end ===\n-> DONE"
+  }
+}

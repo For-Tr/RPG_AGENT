@@ -61,19 +61,34 @@ class _GameLauncher {
       const overlay = document.getElementById('game-overlay')
       this._showOverlay(overlay)
 
-      // 用沙箱执行 LLM 代码，失败自动降级
-      const { scene, usedFallback } = createSceneFromCode(
-        Phaser,
-        sceneCode,
-        ctx,
-        (result) => this._teardown(overlay, resolve, result)
-      )
-
-      if (usedFallback) {
-        console.info('[GameLauncher] 使用 FallbackScene（LLM 场景降级）')
+      // 重启回调：销毁当前 Phaser 实例，用同一份 sceneCode 重新建场景
+      const doRestart = () => {
+        console.info('[GameLauncher] 用户点击刷新，重启 LLM 场景')
+        if (this._phaserGame) {
+          this._phaserGame.destroy(true)
+          this._phaserGame = null
+        }
+        _launch()
       }
 
-      this._phaserGame = new Phaser.Game(this._buildConfig(Phaser, scene))
+      const _launch = () => {
+        // 用沙箱执行 LLM 代码，失败自动降级
+        const { scene, usedFallback } = createSceneFromCode(
+          Phaser,
+          sceneCode,
+          ctx,
+          (result) => this._teardown(overlay, resolve, result),
+          doRestart   // ← 传入刷新按钮回调
+        )
+
+        if (usedFallback) {
+          console.info('[GameLauncher] 使用 FallbackScene（LLM 场景降级）')
+        }
+
+        this._phaserGame = new Phaser.Game(this._buildConfig(Phaser, scene))
+      }
+
+      _launch()
     })
   }
 

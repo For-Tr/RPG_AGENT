@@ -242,28 +242,26 @@ export class ChapterBuffer {
    */
   _waitForChapter(chapterNum, timeoutMs) {
     return new Promise((resolve) => {
-      const check = () => {
-        const buf = this._buffer[chapterNum]
-        if (buf?.status === 'ready') {
-          resolve({ engine: buf.engine, fullScript: buf.fullScript, inkJson: buf.inkJson })
-          return
-        }
-        if (buf?.status === 'error') { resolve(null); return }
+      let resolved = false
+      const done = (val) => {
+        if (resolved) return
+        resolved = true
+        resolve(val)
       }
-
-      check()  // 立即检查一次
 
       const deadline = Date.now() + timeoutMs
       const poll = () => {
         const buf = this._buffer[chapterNum]
         if (buf?.status === 'ready') {
-          resolve({ engine: buf.engine, fullScript: buf.fullScript, inkJson: buf.inkJson })
+          done({ engine: buf.engine, fullScript: buf.fullScript, inkJson: buf.inkJson })
           return
         }
-        if (buf?.status === 'error' || Date.now() > deadline) { resolve(null); return }
+        if (buf?.status === 'error' || Date.now() > deadline) { done(null); return }
         setTimeout(poll, 300)
       }
-      setTimeout(poll, 300)
+
+      // 立即检查一次，若未就绪则开始轮询
+      poll()
     })
   }
 }

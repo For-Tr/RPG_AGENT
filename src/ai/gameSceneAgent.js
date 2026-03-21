@@ -76,16 +76,68 @@ constructor() 里必须：
 【onComplete 回调】（通过 this._done 调用）
 游戏结束时必须调用：this._done({ outcome: 'win'|'lose'|'escape', data: { round, playerHp, reward } })
 
-【可用的 Phaser API】（注意：全部是 this.xxx，不是 this._xxx）
-- this.add.text(x, y, str, style) / this.add.rectangle(x, y, w, h, color) / this.add.graphics() / this.add.circle(x, y, r, color)
-- this.tweens.add({ targets, props, duration, yoyo, repeat, onComplete })
-- this.time.delayedCall(ms, callback)   ← 注意是 this.time 不是 this._time
-- this.scale.width / this.scale.height
-- this.cameras.main
-- this.input.on('pointerdown', cb)
-- obj.setInteractive({ useHandCursor: true }) / obj.on('pointerdown', cb) / obj.on('pointerover', cb) / obj.on('pointerout', cb)
-- Phaser.Math.Between(min, max)  ← 随机整数
-- Phaser.Display.Color.HexStringToColor('#rrggbb').color  ← hex 转数字色值
+【可用的 Phaser API 白名单】（注意：全部是 this.xxx，不是 this._xxx）
+
+▶ 添加对象（this.add.*）
+  const txt  = this.add.text(x, y, '文字', { fontSize:'16px', color:'#fff', wordWrap:{width:300} })
+  const rect = this.add.rectangle(x, y, width, height, 0xff0000)  // color 是数字 0xRRGGBB
+  const circ = this.add.circle(x, y, radius, 0xff0000)            // ⚠️ circle 没有 setRadius()，改变大小用 setScale()
+  const g    = this.add.graphics()
+  g.fillStyle(0xff0000, 1); g.fillRect(x, y, w, h)
+  g.lineStyle(2, 0xffffff, 1); g.strokeRect(x, y, w, h)
+  g.fillCircle(x, y, r); g.strokeCircle(x, y, r)
+  g.fillTriangle(x1,y1,x2,y2,x3,y3)
+
+▶ 对象属性修改（链式可连写，但不要 |> ）
+  rect.setAlpha(0.5).setDepth(10).setOrigin(0.5)
+  rect.setFillStyle(0x00ff00)         // 改填充色（rectangle/circle 可用）
+  rect.setStrokeStyle(2, 0xffffff)    // 改描边
+  txt.setText('新文字')
+  txt.setShadow(2, 2, '#000', 5)      // 阴影（仅 text）
+  // ⚠️ width/height 属性只读，改尺寸用 setScale(sx, sy) 或重建
+
+▶ 缓动动画（this.tweens.*）
+  this.tweens.add({
+    targets: rect,                         // 目标对象（或数组）
+    alpha: { from: 0, to: 1 },            // 属性名 → 目标值 或 { from, to }
+    scaleX: 1.5, y: 100,
+    duration: 800,                         // 毫秒
+    ease: 'Power2',                        // 'Linear'/'Power1'/'Bounce'/'Sine' 等
+    delay: 200,
+    yoyo: true, repeat: -1,               // -1=无限
+    onComplete: () => { /* ... */ }
+  })
+  const tw = this.tweens.add({...})
+  tw.stop()                                // 停止缓动
+
+▶ 定时器（this.time.*）
+  this.time.delayedCall(1000, () => { /* 1秒后执行 */ })  // ⚠️ 不要用 setTimeout
+
+▶ 输入（this.input.*）
+  this.input.on('pointerdown', (ptr) => { ptr.x, ptr.y })
+  obj.setInteractive({ useHandCursor: true })
+  obj.on('pointerdown', cb).on('pointerover', cb).on('pointerout', cb)
+
+▶ 相机（this.cameras.*）
+  this.cameras.main.shake(250, 0.02)      // 震动(ms, 强度)
+  this.cameras.main.flash(300, 255,0,0)   // 闪红(ms, r,g,b)
+
+▶ 容器（this.add.container）
+  const c = this.add.container(x, y, [child1, child2])
+  c.add(newChild); c.setDepth(5)
+  // ⚠️ container 内子对象坐标是相对容器的
+
+▶ 工具函数
+  Phaser.Math.Between(0, 100)                               // 随机整数
+  Phaser.Math.FloatBetween(0, 1)                            // 随机小数
+  Phaser.Display.Color.HexStringToColor('#ff4400').color    // hex→数字
+
+【严禁使用的 API / 模式】
+  ❌ circ.setRadius(n)          → 用 circ.setScale(n/originalR)
+  ❌ obj.width = 100            → width 只读，用 setScale 或 scaleX
+  ❌ this.tweens.add({strokeColor: ...})  → tween 不能改描边色，手动 onUpdate 改
+  ❌ tw.strokeColor = ...       → Phaser tween 属性只支持数字类型
+  ❌ obj.stopTweens()           → Phaser 没有此方法，需要停止 tween 时直接忽略或用 this.tweens.killTweensOf(obj)
 
 【严禁使用】
 - window、document、fetch、XMLHttpRequest、eval、globalThis、global、process、require
@@ -93,6 +145,8 @@ constructor() 里必须：
 - this.load.image / this.load.audio 引用外部 URL（没有资源文件）
 - setTimeout / setInterval（用 this.time.delayedCall 代替）
 - "use strict" 声明
+- 管道运算符 |>（JavaScript 尚未正式支持，会导致 SyntaxError；改用普通函数调用或链式赋值）
+- 可选链 ?. 赋值（foo?.bar = x 非法）、顶层 await
 
 【场景设计要求】
 1. 必须读 this._ctx.worldTheme 和 this._ctx.sceneDesc 决定配色（赛博朋克→霓虹蓝/红，奇幻→暖金，森林→翠绿）
@@ -180,8 +234,9 @@ async function callGlm(apiKey, systemPrompt, userMessage) {
  * @param {string} apiKey - GLM API Key
  * @returns {Promise<string>} sceneCode - 可执行的 JS 函数体字符串
  */
-export async function generateGameScene(ctx, apiKey) {
-  const userMessage = `
+/** 构建用户消息 */
+function buildUserMessage(ctx) {
+  return `
 【剧情上下文】
 故事：${ctx.storyTitle || '未命名'}
 世界观：${ctx.worldTheme || '现代'}
@@ -202,28 +257,124 @@ ${(ctx.recentLog || []).slice(-3).join('\n') || '（无）'}
 
 请根据以上上下文，生成一个沉浸感强、美术风格契合、有独特机制的 Phaser 3 游戏场景。
 `.trim()
+}
 
-  const rawCode = await callGlm(apiKey, SYSTEM_PROMPT, userMessage)
-
-  // ① 去掉 markdown 代码块包裹（LLM 常见输出习惯）
+/**
+ * 后处理 LLM 原始输出 → 清洗成可执行代码字符串
+ * 返回 null 表示输出不可修复（缺少 return class extends Phaser.Scene）
+ */
+function cleanLlmOutput(rawCode) {
+  // ① 去掉 markdown 代码块包裹
   let cleaned = rawCode
     .replace(/^```[\w]*\n?/gm, '')
     .replace(/^```$/gm, '')
     .trim()
 
-  // ② 确保以 return class extends Phaser.Scene 开头
-  //    LLM 有时会在前面加解释性文字，截取真正的代码部分
+  // ② 截取真正的代码部分（LLM 可能在前面加说明文字）
   const classStart = cleaned.indexOf('return class extends Phaser.Scene')
   if (classStart > 0) {
     cleaned = cleaned.slice(classStart)
   } else if (classStart === -1) {
-    // 完全没有，无法修复，返回空触发 FallbackScene
-    console.warn('[gameSceneAgent] LLM 输出不含 return class extends Phaser.Scene，将使用 FallbackScene')
-    return ''
+    return null
   }
 
-  // ③ 去掉 "use strict" 声明（沙箱已有，重复会导致语法问题）
+  // ③ 去掉 "use strict"
   cleaned = cleaned.replace(/^"use strict";\s*/gm, '').replace(/^'use strict';\s*/gm, '')
 
+  // ④ 修复管道运算符 |>
+  if (cleaned.includes('|>')) {
+    let out = '', i = 0
+    while (i < cleaned.length) {
+      const pi = cleaned.indexOf('|>', i)
+      if (pi === -1) { out += cleaned.slice(i); break }
+      const before  = cleaned.slice(i, pi).trimEnd()
+      const splitAt = Math.max(before.lastIndexOf('\n'), before.lastIndexOf(';'))
+      const exprStr = splitAt >= 0 ? before.slice(splitAt + 1) : before
+      const prefix  = splitAt >= 0 ? before.slice(0, splitAt + 1) : ''
+      let j = pi + 2
+      while (j < cleaned.length && /\s/.test(cleaned[j])) j++
+      if (cleaned[j] !== '(') { out += cleaned.slice(i, pi + 2); i = pi + 2; continue }
+      let depth = 0, arrowEnd = -1
+      for (let k = j; k < cleaned.length; k++) {
+        if (cleaned[k] === '(') depth++
+        else if (cleaned[k] === ')') { depth--; if (depth === 0) { arrowEnd = k; break } }
+      }
+      if (arrowEnd === -1) { out += cleaned.slice(i, pi + 2); i = pi + 2; continue }
+      const inner = cleaned.slice(j + 1, arrowEnd)
+      const ai    = inner.indexOf('=>')
+      if (ai === -1) { out += cleaned.slice(i, pi + 2); i = pi + 2; continue }
+      const param = inner.slice(0, ai).trim()
+      const body  = inner.slice(ai + 2).trim()
+      out += prefix + `;((${param}) => { ${body} })(${exprStr.trim()})`
+      i = arrowEnd + 1
+    }
+    cleaned = out
+  }
+
   return cleaned
+}
+
+/**
+ * 服务端语法自检：用 Node.js vm 模块验证生成的代码语法是否合法
+ * 若合法返回 null，否则返回错误信息字符串
+ */
+function checkSyntax(code) {
+  try {
+    // Node.js 环境：用 new Function 做快速语法检查（不执行）
+    // eslint-disable-next-line no-new-func
+    new Function('Phaser', 'ctx', 'onComplete', `
+var window=undefined,document=undefined,fetch=undefined,eval=undefined,Function=undefined;
+${code}
+`)
+    return null  // 语法正常
+  } catch (err) {
+    return err.message
+  }
+}
+
+export async function generateGameScene(ctx, apiKey) {
+  const userMessage = buildUserMessage(ctx)
+  // ── 第一次生成 ──────────────────────────────────────────
+  const rawCode = await callGlm(apiKey, SYSTEM_PROMPT, userMessage)
+  let cleaned = cleanLlmOutput(rawCode)
+
+  if (!cleaned) {
+    console.warn('[gameSceneAgent] 第一次生成：输出不含 return class extends Phaser.Scene')
+  } else {
+    const syntaxErr = checkSyntax(cleaned)
+    if (syntaxErr) {
+      console.warn(`[gameSceneAgent] 第一次生成：语法错误 → ${syntaxErr}`)
+      cleaned = null  // 标记需要重试
+    }
+  }
+
+  // ── 语法自检失败 → 带错误信息重试一次 ──────────────────
+  if (!cleaned) {
+    console.info('[gameSceneAgent] 触发重试...')
+    try {
+      const retryMessage = buildUserMessage(ctx) + `
+
+【重要】上次生成的代码存在语法错误，请重新生成，严格遵守以下规则：
+- 不使用管道运算符 |>
+- 不使用 "use strict"
+- 所有链式调用分开写，不要用高级语法
+- 只输出代码，从 return class extends Phaser.Scene { 开始`
+      const retryRaw = await callGlm(apiKey, SYSTEM_PROMPT, retryMessage)
+      cleaned = cleanLlmOutput(retryRaw)
+
+      if (cleaned) {
+        const retryErr = checkSyntax(cleaned)
+        if (retryErr) {
+          console.warn(`[gameSceneAgent] 重试后仍有语法错误: ${retryErr}，返回空触发降级`)
+          cleaned = null
+        } else {
+          console.info('[gameSceneAgent] ✅ 重试成功')
+        }
+      }
+    } catch (retryEx) {
+      console.warn('[gameSceneAgent] 重试调用失败:', retryEx.message)
+    }
+  }
+
+  return cleaned || ''
 }
