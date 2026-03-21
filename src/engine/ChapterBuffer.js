@@ -17,21 +17,27 @@
 import { createEngineFromJson } from './InkEngine.js'
 import { getToken, isLoggedIn } from '../auth/auth.js'
 
+const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
+
 // ─────────────────────────────────────────────────────────
 // 编译辅助（调用后端接口）
 // ─────────────────────────────────────────────────────────
 
 async function compileInkScript(fullScript) {
-  const res = await fetch('/api/compile-ink', {
+  const headers = { 'Content-Type': 'application/json' }
+  const token = getToken()
+  if (token) headers['Authorization'] = `Bearer ${token}`
+
+  const res = await fetch(`${API_BASE}/api/compile-ink`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ source: fullScript })
   })
   if (!res.ok) {
     const err = await res.json().catch(() => ({}))
     throw new Error(err.error || 'Ink 编译失败')
   }
-  return res.json()   // inkJson 对象
+  return res.json()   // inkJson 字符串（inkjs Story 构造函数可直接接受）
 }
 
 // ─────────────────────────────────────────────────────────
@@ -145,7 +151,7 @@ export class ChapterBuffer {
   async _doGenerateChapter(chapterNum) {
     // ① 确定使用哪个接口（VIP 登录用数据库持久化接口）
     const useVipEndpoint = this.isVip && isLoggedIn()
-    const endpoint = useVipEndpoint ? '/api/vip/generate-chapter' : '/api/generate-chapter'
+    const endpoint = useVipEndpoint ? `${API_BASE}/api/vip/generate-chapter` : `${API_BASE}/api/generate-chapter`
 
     const headers = { 'Content-Type': 'application/json' }
     if (useVipEndpoint) {

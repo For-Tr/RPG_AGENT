@@ -6,8 +6,7 @@
  *   GET  /mvp/api/stories          故事库列表（内置 + 所有 VIP 生成）
  *   GET  /mvp/stories/*            故事文件（内置故事的静态 JSON）
  *
- * 认证接口：
- *   POST /mvp/api/auth/register    注册 VIP 账号
+ * 认证接口（注册已禁用，账号由管理员内置）：
  *   POST /mvp/api/auth/login       登录，返回 JWT
  *   GET  /mvp/api/auth/me          获取当前登录用户信息
  *
@@ -340,6 +339,46 @@ app.get(`${BASE}/api/vip/load/:slug`, requireAuth, (req, res) => {
       currentScript: save.current_script,
       savedAt:      save.saved_at
     })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ── /mvp/api/compile-ink  编译 Ink 源码（VIP 接口）────────
+
+app.post(`${BASE}/api/compile-ink`, async (req, res) => {
+  try {
+    const { source } = req.body
+    if (!source) return res.status(400).json({ error: '缺少 source 字段' })
+
+    // 预处理：与 vite.config.js 开发版保持一致
+    const fixedSource = source
+      .replace(/(#\s*scene:\s*)(\d+)/g, '$1scene_$2')
+      .replace(/(#\s*character:\s*)(\d+)/g, '$1char_$2')
+      .replace(/^((?!\s*\*\s)(?!\s*->\s*\w)(?!\s*===).+?)\s+(-> \w+)\s*$/gm, '$1\n$2')
+      .replace(/(===\s*\w+\s*===)[ \t]+(->\s*\w+)/g, '$1\n$2')
+      .replace(/(===\s*\w+\s*===)\s*$/, '$1\n-> DONE\n')
+      .replace(/(===\s*\w+\s*===\s*\n)(\s*)(===)/gm, '$1-> DONE\n\n$2$3')
+
+    // 自动补全缺失的 VAR 声明
+    const assignedVars = [...fixedSource.matchAll(/^~\s*(\w+)\s*=/gm)].map(m => m[1])
+    const declaredVars = new Set([...fixedSource.matchAll(/^VAR\s+(\w+)\s*=/gm)].map(m => m[1]))
+    const missingVars  = [...new Set(assignedVars)].filter(v => !declaredVars.has(v))
+    let compileSrc = fixedSource
+    if (missingVars.length > 0) {
+      compileSrc = missingVars.map(v => `VAR ${v} = ""`).join('\n') + '\n' + fixedSource
+    }
+
+    const { Compiler } = await import('inkjs/full')
+    const compileErrors = []
+    const compiler = new Compiler(compileSrc, {
+      errorHandler: (msg, type) => { if (type === 2) compileErrors.push(msg) }
+    })
+    const story = compiler.Compile()
+    if (compileErrors.length > 0) {
+      return res.status(500).json({ error: compileErrors.join('; '), compileErrors })
+    }
+    res.json(story.ToJson())
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

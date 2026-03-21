@@ -248,34 +248,9 @@ export async function generateStory(userPrompt, apiKey, onProgress) {
   // 注入到 worldJson
   worldJson.story = { inkScript }
 
-  onProgress?.('编译并保存故事...')
-
-  let inkJson = null
-  let slug    = null
-
-  try {
-    const saveRes = await fetch('/api/save-story', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ worldJson, inkScript })
-    })
-
-    if (saveRes.ok) {
-      const saved = await saveRes.json()
-      inkJson = saved.inkJson
-      slug    = saved.slug
-    } else {
-      const err = await saveRes.json().catch(() => ({}))
-      console.warn('[save-story] 保存失败:', err.error)
-      onProgress?.(`⚠️ 保存失败: ${err.error || '未知错误'}，尝试本地编译...`)
-    }
-  } catch (e) {
-    console.warn('[save-story] 网络错误:', e.message)
-  }
-
   onProgress?.('✓ 第1章就绪！')
 
-  return { worldJson, inkScript, inkJson, slug }
+  return { worldJson, inkScript, inkJson: null, slug: null }
 }
 
 // ─────────────────────────────────────────────────────────

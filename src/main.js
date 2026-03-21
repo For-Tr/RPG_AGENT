@@ -501,7 +501,10 @@ if (btnGenerate) {
         setStatus('编译中（不保存）…')
         const compileRes = await fetch(`${API_BASE}/api/compile-ink`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${getToken()}`
+          },
           body: JSON.stringify({ source: chapterOptions.currentScript })
         })
         if (!compileRes.ok) throw new Error('Ink 编译失败，请重试')

@@ -82,6 +82,7 @@ export class GameController {
         apiKey:        this._chapterOptions.apiKey,
         devMode:       this._chapterOptions.devMode ?? true,
         slug:          this._chapterOptions.slug   || '',  // 用于持久化写磁盘
+        isVip:         this._chapterOptions.isVip  ?? false,
         onChapterReady: (chapterNum, engine, inkJson, fullScript) => {
           this._onChapterReady(chapterNum, engine, inkJson, fullScript)
         },
