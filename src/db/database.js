@@ -114,6 +114,44 @@ function initSchema(db) {
       saved_at             INTEGER NOT NULL DEFAULT (strftime('%s','now')),
       UNIQUE(user_id, story_id)
     );
+
+    -- ── AI 开放世界游戏 ──────────────────────────────────────
+
+    -- 开放世界游戏实例（VIP 创建）
+    CREATE TABLE IF NOT EXISTS world_games (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      slug         TEXT    NOT NULL UNIQUE,
+      title        TEXT    NOT NULL,
+      genre        TEXT    NOT NULL DEFAULT 'fantasy',   -- fantasy / scifi / modern / cyberpunk
+      world_config TEXT    NOT NULL,                    -- JSON: 世界配置（theme, playerName, startScene, etc.）
+      is_public    INTEGER NOT NULL DEFAULT 0,
+      created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      updated_at   INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    -- 开放世界游戏存档（玩家状态 + 世界状态）
+    CREATE TABLE IF NOT EXISTS world_saves (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id      INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      game_id      INTEGER NOT NULL REFERENCES world_games(id) ON DELETE CASCADE,
+      player_state TEXT    NOT NULL DEFAULT '{}',       -- JSON: hp, gold, items, stats
+      world_state  TEXT    NOT NULL DEFAULT '{}',       -- JSON: visitedZones, npcRelations, flags
+      event_log    TEXT    NOT NULL DEFAULT '[]',       -- JSON array: 历史事件摘要（供 LLM 上下文）
+      current_zone TEXT    NOT NULL DEFAULT 'start',   -- 当前区域 id
+      saved_at     INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      UNIQUE(user_id, game_id)
+    );
+
+    -- LLM 生成的区域内容缓存（避免重复调用 API）
+    CREATE TABLE IF NOT EXISTS world_zone_cache (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id      INTEGER NOT NULL REFERENCES world_games(id) ON DELETE CASCADE,
+      zone_id      TEXT    NOT NULL,                   -- 区域标识（如 'forest_01'）
+      zone_data    TEXT    NOT NULL,                   -- JSON: LLM 生成的区域描述、NPC、事件
+      created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      UNIQUE(game_id, zone_id)
+    );
   `)
 
   // 热迁移：为旧数据库添加新字段（已有时忽略）
@@ -329,5 +367,111 @@ export const saveDb = {
       currentChapterNum   || 1,
       pendingNextChapterNum || 2
     )
+  }
+}
+
+// ─────────────────────────────────────────────
+// 开放世界游戏 CRUD
+// ─────────────────────────────────────────────
+
+export const worldGameDb = {
+  // 创建游戏
+  create({ userId, slug, title, genre, worldConfig }) {
+    const stmt = getDb().prepare(`
+      INSERT INTO world_games (user_id, slug, title, genre, world_config)
+      VALUES (?, ?, ?, ?, ?)
+    `)
+    const result = stmt.run(
+      userId, slug, title, genre || 'fantasy',
+      typeof worldConfig === 'string' ? worldConfig : JSON.stringify(worldConfig)
+    )
+    return result.lastInsertRowid
+  },
+
+  findBySlug(slug) {
+    return getDb().prepare('SELECT * FROM world_games WHERE slug = ?').get(slug)
+  },
+
+  findByUserIdAndSlug(userId, slug) {
+    return getDb().prepare('SELECT * FROM world_games WHERE user_id = ? AND slug = ?').get(userId, slug)
+  },
+
+  findById(id) {
+    return getDb().prepare('SELECT * FROM world_games WHERE id = ?').get(id)
+  },
+
+  listByUserId(userId) {
+    return getDb().prepare(
+      'SELECT id, slug, title, genre, is_public, created_at, updated_at FROM world_games WHERE user_id = ? ORDER BY updated_at DESC'
+    ).all(userId)
+  },
+
+  listPublic() {
+    return getDb().prepare(
+      'SELECT g.id, g.slug, g.title, g.genre, g.world_config, g.is_public, g.created_at, u.username FROM world_games g JOIN users u ON g.user_id = u.id WHERE g.is_public = 1 ORDER BY g.updated_at DESC'
+    ).all()
+  },
+
+  listAll() {
+    return getDb().prepare(
+      'SELECT g.id, g.slug, g.title, g.genre, g.world_config, g.user_id, g.is_public, g.created_at, u.username FROM world_games g JOIN users u ON g.user_id = u.id ORDER BY g.updated_at DESC'
+    ).all()
+  },
+
+  setPublic(gameId, isPublic) {
+    getDb().prepare(
+      `UPDATE world_games SET is_public = ?, updated_at = strftime('%s','now') WHERE id = ?`
+    ).run(isPublic ? 1 : 0, gameId)
+  },
+
+  // 读取存档
+  getSave(userId, gameId) {
+    return getDb().prepare(
+      'SELECT * FROM world_saves WHERE user_id = ? AND game_id = ?'
+    ).get(userId, gameId)
+  },
+
+  // 写入存档
+  upsertSave({ userId, gameId, playerState, worldState, eventLog, currentZone }) {
+    getDb().prepare(`
+      INSERT INTO world_saves (user_id, game_id, player_state, world_state, event_log, current_zone, saved_at)
+      VALUES (?, ?, ?, ?, ?, ?, strftime('%s','now'))
+      ON CONFLICT(user_id, game_id) DO UPDATE SET
+        player_state = excluded.player_state,
+        world_state  = excluded.world_state,
+        event_log    = excluded.event_log,
+        current_zone = excluded.current_zone,
+        saved_at     = strftime('%s','now')
+    `).run(
+      userId, gameId,
+      typeof playerState === 'string' ? playerState : JSON.stringify(playerState),
+      typeof worldState  === 'string' ? worldState  : JSON.stringify(worldState),
+      typeof eventLog    === 'string' ? eventLog    : JSON.stringify(eventLog),
+      currentZone || 'start'
+    )
+  },
+
+  // 区域缓存
+  getZoneCache(gameId, zoneId) {
+    const row = getDb().prepare(
+      'SELECT zone_data FROM world_zone_cache WHERE game_id = ? AND zone_id = ?'
+    ).get(gameId, zoneId)
+    return row ? JSON.parse(row.zone_data) : null
+  },
+
+  setZoneCache(gameId, zoneId, zoneData) {
+    getDb().prepare(`
+      INSERT INTO world_zone_cache (game_id, zone_id, zone_data)
+      VALUES (?, ?, ?)
+      ON CONFLICT(game_id, zone_id) DO UPDATE SET
+        zone_data  = excluded.zone_data,
+        created_at = strftime('%s','now')
+    `).run(gameId, zoneId, typeof zoneData === 'string' ? zoneData : JSON.stringify(zoneData))
+  },
+
+  listZoneCaches(gameId) {
+    return getDb().prepare(
+      'SELECT zone_id, zone_data FROM world_zone_cache WHERE game_id = ?'
+    ).all(gameId)
   }
 }

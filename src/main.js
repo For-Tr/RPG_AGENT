@@ -34,6 +34,23 @@ const historyListEl   = document.getElementById('history-list')
 const storyListEl     = document.getElementById('story-list')
 const libraryCountEl  = document.getElementById('library-count')
 
+// 开放世界模式
+const worldScreen       = document.getElementById('world-screen')
+const worldListEl       = document.getElementById('world-list')
+const worldListCountEl  = document.getElementById('world-list-count')
+const worldCreateSection= document.getElementById('world-create-section')
+const worldPromptEl     = document.getElementById('world-prompt')
+const worldApiKeyEl     = document.getElementById('world-api-key')
+const worldCreateStatus = document.getElementById('world-create-status')
+const btnCreateWorld    = document.getElementById('btn-create-world')
+const btnWorldBack      = document.getElementById('btn-world-back')
+const worldTitleBar     = document.getElementById('world-title-bar')
+const worldStatusBar    = document.getElementById('world-status-bar')
+const panelVn           = document.getElementById('panel-vn')
+const panelWorld        = document.getElementById('panel-world')
+const tabVn             = document.getElementById('tab-vn')
+const tabWorld          = document.getElementById('tab-world')
+
 // 用户栏
 const userBarGuest  = document.getElementById('user-bar-guest')
 const userBarLogged = document.getElementById('user-bar-logged')
@@ -137,6 +154,7 @@ btnAuthLogin.addEventListener('click', async () => {
   } else {
     closeAuthModal()
     renderUserBar()
+    renderWorldCreateSection()
     loadStoryList()
     showToast(`欢迎回来，${result.user.username} ✦`)
   }
@@ -721,6 +739,305 @@ function truncate(str, maxLen) {
 }
 
 // ─────────────────────────────────────────────────────────
+// 模式 Tab 切换（视觉小说 ↔ 开放世界）
+// ─────────────────────────────────────────────────────────
+
+let _currentMode = 'vn'
+
+tabVn?.addEventListener('click', () => switchMode('vn'))
+tabWorld?.addEventListener('click', () => switchMode('world'))
+
+function switchMode(mode) {
+  _currentMode = mode
+
+  if (mode === 'vn') {
+    panelVn?.classList.remove('hidden')
+    panelWorld?.classList.add('hidden')
+    tabVn?.classList.add('active')
+    tabWorld?.classList.remove('active')
+  } else {
+    panelVn?.classList.add('hidden')
+    panelWorld?.classList.remove('hidden')
+    tabVn?.classList.remove('active')
+    tabWorld?.classList.add('active')
+    loadWorldList()
+  }
+}
+
+// ─────────────────────────────────────────────────────────
+// 开放世界 - 游戏列表
+// ─────────────────────────────────────────────────────────
+
+async function loadWorldList() {
+  if (!worldListEl) return
+
+  // 骨架屏占位
+  worldListEl.innerHTML = [1, 2, 3].map(() =>
+    '<div class="world-skeleton" style="grid-column:auto"></div>'
+  ).join('')
+
+  try {
+    const headers = {}
+    if (isLoggedIn()) headers['Authorization'] = `Bearer ${getToken()}`
+    const res = await fetch(`${API_BASE}/api/world/list`, { headers })
+    if (!res.ok) throw new Error('接口异常')
+    const list = await res.json()
+
+    if (worldListCountEl) worldListCountEl.textContent = `${list.length} 个世界`
+
+    // 同步更新 VIP 创建入口可见性
+    renderWorldCreateSection()
+
+    if (list.length === 0) {
+      worldListEl.innerHTML = isLoggedIn()
+        ? '<div class="story-empty">还没有世界，AI 生成第一个吧 🌍</div>'
+        : '<div class="story-empty">暂无公开的开放世界</div>'
+      return
+    }
+
+    worldListEl.innerHTML = ''
+    for (const game of list) {
+      worldListEl.appendChild(createWorldCard(game))
+    }
+  } catch (e) {
+    worldListEl.innerHTML = `<div class="story-empty">加载失败: ${e.message}</div>`
+  }
+}
+
+// 游戏风格对应的图标和颜色
+const GENRE_META = {
+  fantasy:   { icon: '⚔', color: '#d4af37', accent: '#9a6aff' },
+  cyberpunk: { icon: '⚡', color: '#00ffcc', accent: '#ff2a6d' },
+  scifi:     { icon: '🚀', color: '#4af',    accent: '#2af' },
+  wuxia:     { icon: '🗡',  color: '#ff8c42', accent: '#ff4444' },
+  modern:    { icon: '🏙',  color: '#7ecfff', accent: '#4af'   },
+  horror:    { icon: '💀',  color: '#cc2222', accent: '#8a0000' },
+}
+
+function createWorldCard(game) {
+  const card = document.createElement('div')
+  card.className = 'story-card world-card'
+  card.dataset.slug = game.slug
+
+  const meta     = GENRE_META[game.genre] || GENRE_META.fantasy
+  const isMyGame = isLoggedIn() && getUser()?.id === game.userId
+
+  card.innerHTML = `
+    <span class="story-card-badge story-card-badge-world">${meta.icon} 开放世界</span>
+    <div class="story-card-title">${escapeHtml(game.title)}</div>
+    <div class="story-card-desc">${escapeHtml(game.description || game.genre || '探索无限世界')}</div>
+    ${game.author ? `<div class="story-card-author">by ${escapeHtml(game.author)}</div>` : ''}
+    <div class="world-card-genre" style="color:${meta.color}">${escapeHtml(game.genre || 'fantasy')}</div>
+  `
+
+  // 自己的游戏：添加公开控制开关
+  if (isMyGame) {
+    const bar = document.createElement('div')
+    bar.style.cssText = [
+      'display:flex', 'align-items:center', 'justify-content:space-between',
+      'margin-top:10px', 'padding-top:8px',
+      'border-top:1px solid rgba(255,255,255,0.08)',
+      'cursor:default'
+    ].join(';')
+    bar.addEventListener('click', e => e.stopPropagation())
+
+    const label = document.createElement('span')
+    label.style.cssText = 'font-size:0.7rem;transition:color 0.25s;user-select:none'
+    const setLabel = (pub) => {
+      label.textContent = pub ? '🌐 公开' : '🔒 私有'
+      label.style.color = pub ? '#7ecfff' : 'rgba(255,255,255,0.3)'
+    }
+    setLabel(game.isPublic)
+
+    const switchWrap = document.createElement('label')
+    switchWrap.style.cssText = 'position:relative;display:inline-flex;align-items:center;width:36px;height:20px;cursor:pointer;flex-shrink:0'
+    switchWrap.title = game.isPublic ? '点击设为私有' : '点击公开'
+
+    const input = document.createElement('input')
+    input.type = 'checkbox'; input.checked = game.isPublic
+    input.style.cssText = 'opacity:0;width:0;height:0;position:absolute'
+
+    const track = document.createElement('span')
+    const thumb = document.createElement('span')
+    const setTrack = (pub) => {
+      track.style.cssText = `position:absolute;inset:0;border-radius:20px;transition:background 0.25s;background:${pub ? '#3b9eff' : 'rgba(255,255,255,0.12)'}`
+    }
+    const setThumb = (pub) => {
+      thumb.style.cssText = `position:absolute;top:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left 0.25s;left:${pub ? '19px' : '3px'}`
+    }
+    setTrack(game.isPublic); setThumb(game.isPublic)
+
+    let busy = false
+    switchWrap.addEventListener('click', async (e) => {
+      e.stopPropagation()
+      if (busy) return
+      busy = true
+      const nowPub = input.checked
+      const action = nowPub ? 'unpublish' : 'publish'
+      input.checked = !nowPub
+      setTrack(!nowPub); setThumb(!nowPub); setLabel(!nowPub)
+      try {
+        const res = await fetch(`${API_BASE}/api/world/${action}/${encodeURIComponent(game.slug)}`, {
+          method: 'POST', headers: { 'Authorization': `Bearer ${getToken()}` }
+        })
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '操作失败')
+        showToast(!nowPub ? '已公开 🌐' : '已设为私有 🔒')
+        loadWorldList()
+      } catch (err) {
+        input.checked = nowPub
+        setTrack(nowPub); setThumb(nowPub); setLabel(nowPub)
+        showToast(`❌ ${err.message}`)
+      } finally { busy = false }
+    })
+
+    switchWrap.appendChild(input); switchWrap.appendChild(track); switchWrap.appendChild(thumb)
+    bar.appendChild(label); bar.appendChild(switchWrap)
+    card.appendChild(bar)
+  }
+
+  card.addEventListener('click', () => playWorldGame(game.slug, game.title))
+
+  return card
+}
+
+// ─────────────────────────────────────────────────────────
+// 开放世界 - 创建游戏（VIP）
+// ─────────────────────────────────────────────────────────
+
+// VIP 登录后显示创建入口
+function renderWorldCreateSection() {
+  if (worldCreateSection) {
+    if (isLoggedIn()) worldCreateSection.classList.remove('hidden')
+    else worldCreateSection.classList.add('hidden')
+  }
+}
+
+if (btnCreateWorld) {
+  btnCreateWorld.addEventListener('click', async () => {
+    if (!isLoggedIn()) { openAuthModal(); return }
+
+    const prompt = worldPromptEl?.value.trim()
+    const apiKey = worldApiKeyEl?.value.trim()
+
+    if (!prompt) { setWorldStatus('❌ 请描述你的世界设定', true); return }
+    if (!apiKey)  { setWorldStatus('❌ 请输入智谱 API Key', true); return }
+
+    btnCreateWorld.disabled = true
+    setWorldStatus('🌍 AI 正在创造世界…')
+
+    try {
+      const res = await fetch(`${API_BASE}/api/world/create`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${getToken()}`
+        },
+        body: JSON.stringify({ prompt, apiKey })
+      })
+
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}))
+        throw new Error(err.error || '世界创建失败')
+      }
+
+      const { slug, gameId, worldConfig } = await res.json()
+      setWorldStatus(`✅ 《${worldConfig.title}》创建成功！`)
+      showToast(`🌍 《${worldConfig.title}》已生成`)
+
+      // 刷新列表后立即进入游戏
+      await loadWorldList()
+      await playWorldGame(slug, worldConfig.title)
+
+    } catch (e) {
+      setWorldStatus(`❌ ${e.message}`, true)
+      btnCreateWorld.disabled = false
+    }
+  })
+}
+
+function setWorldStatus(msg, isError = false) {
+  if (!worldCreateStatus) return
+  worldCreateStatus.classList.remove('hidden')
+  worldCreateStatus.textContent = msg
+  worldCreateStatus.style.color = isError ? '#ff7777' : '#7ecfff'
+  worldCreateStatus.style.background = isError ? 'rgba(255,80,80,0.1)' : 'rgba(80,150,255,0.1)'
+}
+
+// ─────────────────────────────────────────────────────────
+// 开放世界 - 进入游戏
+// ─────────────────────────────────────────────────────────
+
+let _worldController = null
+
+async function playWorldGame(slug, title) {
+  if (worldTitleBar) worldTitleBar.textContent = `🌍 ${title}`
+  if (worldStatusBar) worldStatusBar.textContent = '加载中…'
+
+  // 显示世界屏幕
+  launchScreen.classList.add('hidden')
+  worldScreen?.classList.remove('hidden')
+
+  try {
+    // 加载游戏数据
+    const headers = {}
+    if (isLoggedIn()) headers['Authorization'] = `Bearer ${getToken()}`
+    const res = await fetch(`${API_BASE}/api/world/load/${encodeURIComponent(slug)}`, { headers })
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}))
+      throw new Error(err.error || '游戏加载失败')
+    }
+
+    const { gameId, worldConfig, save, zoneCaches } = await res.json()
+
+    // 获取 API Key（优先使用 worldApiKeyEl，其次 apiKeyEl）
+    const apiKey = worldApiKeyEl?.value.trim() || apiKeyEl?.value.trim() || ''
+
+    // 销毁旧控制器
+    if (_worldController) { _worldController.destroy(); _worldController = null }
+
+    const { WorldController } = await import('./game/WorldController.js')
+
+    _worldController = new WorldController({
+      gameSlug:     slug,
+      gameId,
+      worldConfig,
+      initialSave:  save,
+      apiKey,
+      token:        isLoggedIn() ? getToken() : null,
+      zoneCaches:   zoneCaches || {},
+      onStatusChange: (msg) => {
+        if (worldStatusBar) worldStatusBar.textContent = msg
+      },
+      onReturnToLobby: () => returnFromWorld()
+    })
+
+    await _worldController.launch(null)
+
+    if (worldStatusBar) worldStatusBar.textContent = ''
+
+  } catch (e) {
+    showToast(`❌ ${e.message}`)
+    returnFromWorld()
+  }
+}
+
+function returnFromWorld() {
+  if (_worldController) { _worldController.destroy(); _worldController = null }
+
+  worldScreen?.classList.add('hidden')
+  launchScreen.classList.remove('hidden')
+
+  // 刷新列表（存档可能更新了）
+  loadWorldList()
+}
+
+// 返回大厅按钮
+btnWorldBack?.addEventListener('click', () => {
+  returnFromWorld()
+})
+
+// ─────────────────────────────────────────────────────────
 // 初始化
 // ─────────────────────────────────────────────────────────
 
@@ -728,6 +1045,7 @@ async function init() {
   if (isLoggedIn()) await verifySession()
   renderUserBar()
   loadStoryList()
+  renderWorldCreateSection()
 }
 
 init()

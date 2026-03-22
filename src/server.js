@@ -33,7 +33,7 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import bcrypt from 'bcryptjs'
 import { signToken, requireAuth, extractUser } from './auth/middleware.js'
-import { userDb, storyDb, chapterDb, saveDb, gameSceneDb } from './db/database.js'
+import { userDb, storyDb, chapterDb, saveDb, gameSceneDb, worldGameDb } from './db/database.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT        = join(__dirname, '..')
@@ -627,6 +627,230 @@ app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
     }
 
     res.json({ sceneCode, fromCache: false })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ══════════════════════════════════════════════════════════
+// AI 开放世界游戏 API
+// ══════════════════════════════════════════════════════════
+
+// POST /mvp/api/world/create  创建开放世界游戏（VIP）
+app.post(`${BASE}/api/world/create`, requireAuth, async (req, res) => {
+  try {
+    const { prompt, apiKey } = req.body
+    if (!prompt) return res.status(400).json({ error: '缺少 prompt 字段' })
+    if (!apiKey)  return res.status(400).json({ error: '缺少 apiKey 字段' })
+
+    const { generateWorldConfig } = await import('./ai/WorldAgent.js')
+    const worldConfig = await generateWorldConfig(prompt, apiKey)
+
+    const title    = worldConfig.title || '未命名世界'
+    const genre    = worldConfig.theme || 'fantasy'
+    const slug     = title.replace(/[^\u4e00-\u9fa5a-zA-Z0-9]/g, '_').slice(0, 30) + '_' + Date.now()
+    const userId   = req.user.id
+
+    const existing = worldGameDb.findByUserIdAndSlug(userId, slug)
+    let gameId, finalSlug
+    if (existing) {
+      gameId = existing.id; finalSlug = slug
+    } else {
+      gameId = worldGameDb.create({ userId, slug, title, genre, worldConfig }); finalSlug = slug
+    }
+
+    res.json({ slug: finalSlug, gameId, worldConfig })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/world/list  游戏列表（登录用户看自己的+公开；游客只看公开）
+app.get(`${BASE}/api/world/list`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+    const allGames    = worldGameDb.listAll()
+
+    const filtered = allGames.filter(g => {
+      if (g.is_public === 1) return true
+      if (currentUser && g.user_id === currentUser.id) return true
+      return false
+    }).map(g => {
+      let wc = {}
+      try { wc = JSON.parse(g.world_config || '{}') } catch {}
+      return {
+        slug: g.slug, title: g.title, genre: g.genre,
+        description: wc.description || '',
+        author: g.username, userId: g.user_id,
+        isPublic: g.is_public === 1, createdAt: g.created_at * 1000
+      }
+    })
+
+    res.json(filtered)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/world/load/:slug  加载游戏配置+存档+区域缓存
+app.get(`${BASE}/api/world/load/:slug`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+    const game        = worldGameDb.findBySlug(req.params.slug)
+
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+    if (game.is_public !== 1 && (!currentUser || game.user_id !== currentUser.id)) {
+      return res.status(403).json({ error: '无权访问此游戏' })
+    }
+
+    const worldConfig = JSON.parse(game.world_config)
+
+    let save = null
+    if (currentUser) {
+      const rawSave = worldGameDb.getSave(currentUser.id, game.id)
+      if (rawSave) {
+        save = {
+          playerState: JSON.parse(rawSave.player_state),
+          worldState:  JSON.parse(rawSave.world_state),
+          eventLog:    JSON.parse(rawSave.event_log),
+          currentZone: rawSave.current_zone,
+        }
+      }
+    }
+
+    const zoneCacheRows = worldGameDb.listZoneCaches(game.id)
+    const zoneCaches    = {}
+    for (const row of zoneCacheRows) {
+      try { zoneCaches[row.zone_id] = JSON.parse(row.zone_data) } catch {}
+    }
+
+    res.json({ slug: game.slug, gameId: game.id, title: game.title, genre: game.genre, worldConfig, save, zoneCaches })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/zone  加载或 LLM 生成区域内容
+app.post(`${BASE}/api/world/zone`, async (req, res) => {
+  try {
+    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, apiKey } = req.body
+    if (!zoneId || !worldConfig) return res.status(400).json({ error: '缺少 zoneId 或 worldConfig' })
+
+    if (gameId) {
+      const cached = worldGameDb.getZoneCache(gameId, zoneId)
+      if (cached) {
+        console.info(`[world/zone] 缓存命中: ${zoneId}`)
+        return res.json(cached)
+      }
+    }
+
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey（无缓存时必需）' })
+
+    const { generateZone } = await import('./ai/WorldAgent.js')
+    const zoneData = await generateZone({
+      worldConfig,
+      zone: zone || { id: zoneId, name: zoneId, type: 'field', brief: '', exits: [] },
+      playerState: playerState || {}, eventLog: eventLog || [], apiKey
+    })
+
+    if (gameId) {
+      try { worldGameDb.setZoneCache(gameId, zoneId, zoneData) } catch (e) {
+        console.warn('[world/zone] 缓存写入失败:', e.message)
+      }
+    }
+
+    res.json(zoneData)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/npc-dialog  LLM 生成 NPC 对话（非流式，保留兼容）
+app.post(`${BASE}/api/world/npc-dialog`, async (req, res) => {
+  try {
+    const { worldConfig, npc, playerState, dialogHistory, apiKey } = req.body
+    if (!npc || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
+    const { generateNpcDialog } = await import('./ai/WorldAgent.js')
+    const dialog = await generateNpcDialog({ worldConfig, npc, playerState, dialogHistory, apiKey })
+    res.json(dialog)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/npc-dialog-stream  NPC 对话 SSE 流式
+app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
+  try {
+    const { worldConfig, npc, playerState, dialogHistory, apiKey } = req.body
+    if (!npc || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
+
+    res.writeHead(200, {
+      'Content-Type':      'text/event-stream; charset=utf-8',
+      'Cache-Control':     'no-cache',
+      'Connection':        'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+
+    const { generateNpcDialogStream } = await import('./ai/WorldAgent.js')
+    for await (const chunk of generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, apiKey })) {
+      res.write(chunk)
+    }
+    res.end()
+  } catch (e) {
+    try {
+      res.write(`data: ${JSON.stringify({ type: 'error', msg: e.message })}\n\n`)
+      res.end()
+    } catch {}
+  }
+})
+
+// POST /mvp/api/world/event-outcome  LLM 生成事件结果
+app.post(`${BASE}/api/world/event-outcome`, async (req, res) => {
+  try {
+    const { worldConfig, event, choice, playerState, apiKey } = req.body
+    if (!event || !choice || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
+    const { generateEventOutcome } = await import('./ai/WorldAgent.js')
+    const outcome = await generateEventOutcome({ worldConfig, event, choice, playerState, apiKey })
+    res.json(outcome)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/save  保存进度（需登录）
+app.post(`${BASE}/api/world/save`, requireAuth, (req, res) => {
+  try {
+    const { slug, playerState, worldState, eventLog, currentZone } = req.body
+    if (!slug) return res.status(400).json({ error: '缺少 slug' })
+    const userId = req.user.id
+    const game   = worldGameDb.findBySlug(slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+    worldGameDb.upsertSave({ userId, gameId: game.id, playerState, worldState, eventLog, currentZone })
+    res.json({ ok: true })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/publish/:slug  公开游戏
+app.post(`${BASE}/api/world/publish/:slug`, requireAuth, (req, res) => {
+  try {
+    const game = worldGameDb.findByUserIdAndSlug(req.user.id, req.params.slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+    worldGameDb.setPublic(game.id, true)
+    res.json({ ok: true, isPublic: true })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/unpublish/:slug  取消公开
+app.post(`${BASE}/api/world/unpublish/:slug`, requireAuth, (req, res) => {
+  try {
+    const game = worldGameDb.findByUserIdAndSlug(req.user.id, req.params.slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+    worldGameDb.setPublic(game.id, false)
+    res.json({ ok: true, isPublic: false })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

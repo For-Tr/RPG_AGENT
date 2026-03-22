@@ -218,7 +218,7 @@ html, body {
   text-align: center;
   color: var(--text-dim);
   font-size: 0.9rem;
-  margin-bottom: 2rem;
+  margin-bottom: 1.2rem;
   font-family: var(--font-ui);
 }
 
@@ -956,4 +956,239 @@ html, body {
   font-family: var(--font-ui);
   margin-top: 0.2rem;
   opacity: 0.7;
+}
+
+/* ─────────────────────────────────────────
+   模式 Tab 导航（视觉小说 / 开放世界）
+───────────────────────────────────────── */
+
+.mode-tabs {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1.5rem;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(120, 160, 255, 0.12);
+  border-radius: 12px;
+}
+
+.mode-tab {
+  flex: 1;
+  padding: 0.55rem 0;
+  background: none;
+  border: none;
+  border-radius: 8px;
+  color: var(--text-dim);
+  font-family: var(--font-ui);
+  font-size: 0.9rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+  letter-spacing: 0.03em;
+}
+
+.mode-tab:hover {
+  color: var(--text-primary);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.mode-tab.active {
+  background: linear-gradient(135deg, rgba(60, 100, 220, 0.35), rgba(40, 80, 180, 0.25));
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 2px 12px rgba(60, 120, 255, 0.2);
+  border: 1px solid rgba(100, 160, 255, 0.2);
+}
+
+/* 面板容器 */
+.mode-panel {
+  /* 无需额外样式，hidden 类控制显示 */
+}
+
+/* ─────────────────────────────────────────
+   开放世界卡片
+───────────────────────────────────────── */
+
+/* 开放世界卡片继承 story-card，叠加特有样式 */
+.world-card {
+  border-color: rgba(100, 200, 160, 0.15);
+  background: rgba(10, 30, 20, 0.5);
+}
+
+.world-card::before {
+  background: linear-gradient(135deg, rgba(40, 160, 100, 0.08), transparent);
+}
+
+.world-card:hover {
+  border-color: rgba(80, 220, 140, 0.5);
+  box-shadow: 0 6px 28px rgba(40, 160, 100, 0.2);
+}
+
+.story-card-badge-world {
+  background: linear-gradient(135deg, rgba(40, 180, 100, 0.2), rgba(20, 120, 80, 0.15));
+  color: #4de8a0;
+  border-color: rgba(60, 200, 120, 0.3);
+}
+
+.world-card-genre {
+  font-family: var(--font-ui);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  margin-top: 0.4rem;
+  opacity: 0.8;
+}
+
+/* ─────────────────────────────────────────
+   开放世界创建按钮
+───────────────────────────────────────── */
+
+.btn-world {
+  background: linear-gradient(135deg, #1a6e44, #2da876);
+  color: #e0fff0;
+  font-weight: 600;
+}
+
+.btn-world:hover {
+  background: linear-gradient(135deg, #22875a, #38d18e);
+  transform: translateY(-1px);
+  box-shadow: 0 4px 20px rgba(40, 180, 100, 0.4);
+}
+
+.btn-world:active {
+  transform: translateY(0);
+}
+
+/* ─────────────────────────────────────────
+   世界屏幕（Phaser 全屏容器）
+───────────────────────────────────────── */
+
+#world-screen {
+  font-family: var(--font-ui, sans-serif);
+}
+
+#world-topbar {
+  /* 样式通过内联写在 HTML 中（含 backdrop-filter 等），此处补充动效 */
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+#btn-world-back {
+  transition: all 0.2s ease;
+}
+
+#btn-world-back:hover {
+  background: rgba(80, 120, 255, 0.15) !important;
+  border-color: rgba(126, 207, 255, 0.5) !important;
+  color: var(--accent) !important;
+}
+
+/* ─────────────────────────────────────────
+   世界列表空状态 / 加载态
+───────────────────────────────────────── */
+
+/* 继承 .story-empty 和 .story-loading 的样式 */
+
+/* ─────────────────────────────────────────
+   世界生成状态提示
+───────────────────────────────────────── */
+
+#world-create-status {
+  /* 继承 .generate-status 样式，此处覆盖为绿色系 */
+  background: rgba(40, 160, 100, 0.1);
+  color: #4de8a0;
+  border: 1px solid rgba(60, 200, 120, 0.2);
+  border-radius: 6px;
+  padding: 0.5rem 0.8rem;
+  font-family: var(--font-ui);
+  font-size: 0.85rem;
+  text-align: center;
+  animation: pulse 1.5s ease-in-out infinite;
+}
+
+/* 错误状态覆盖（内联 style 控制颜色，此处不重复） */
+
+/* ─────────────────────────────────────────
+   视觉小说模式面板过渡动画
+───────────────────────────────────────── */
+
+.mode-panel {
+  animation: panel-fade-in 0.22s ease;
+}
+
+@keyframes panel-fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ─────────────────────────────────────────
+   世界标题栏与状态栏排版优化
+───────────────────────────────────────── */
+
+#world-title-bar {
+  text-shadow: 0 0 12px rgba(170, 200, 255, 0.4);
+  font-weight: 500;
+}
+
+#world-status-bar {
+  /* 继承内联样式 */
+}
+
+/* ─────────────────────────────────────────
+   响应式：小屏幕下 Tab 文字截断
+───────────────────────────────────────── */
+
+@media (max-width: 480px) {
+  .mode-tab {
+    font-size: 0.78rem;
+    padding: 0.5rem 0;
+  }
+
+  .launch-inner {
+    padding: 1.5rem 1.2rem 2rem;
+  }
+
+  .story-list {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ─────────────────────────────────────────
+   开放世界：世界卡片行动栏（"新增" 氛围感）
+───────────────────────────────────────── */
+
+.world-card .story-card-desc {
+  color: rgba(180, 220, 200, 0.7);
+}
+
+/* ─────────────────────────────────────────
+   Phaser 画布圆角（仅外层容器有效，canvas 内部不影响）
+───────────────────────────────────────── */
+
+#world-canvas-mount canvas {
+  display: block;
+  outline: none;
+}
+
+/* ─────────────────────────────────────────
+   通用加载骨架动画（世界列表空白时）
+───────────────────────────────────────── */
+
+.world-skeleton {
+  height: 90px;
+  background: linear-gradient(
+    90deg,
+    rgba(255,255,255,0.04) 25%,
+    rgba(255,255,255,0.08) 50%,
+    rgba(255,255,255,0.04) 75%
+  );
+  background-size: 200% 100%;
+  border-radius: 10px;
+  animation: skeleton-shimmer 1.5s ease infinite;
+}
+
+@keyframes skeleton-shimmer {
+  0%   { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
 }
