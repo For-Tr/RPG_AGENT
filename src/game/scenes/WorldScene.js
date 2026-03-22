@@ -1270,7 +1270,8 @@ export function createWorldScene(Phaser) {
           })
           btn.on('pointerdown', () => {
             if (choice.type === 'bye') {
-              // 道别：关闭对话框，给 toast
+              // 道别：触发 NPC 记忆保存，关闭对话框
+              this._onEvent({ type: 'npc_choice', npc, choice, dialogHistory: npc.dialogHistory || [] }, null)
               closeDialogWithCursor()
               this.time.delayedCall(150, () => {
                 this._showToast(`👋 ${npc.name} 向你挥手道别`)
@@ -1280,8 +1281,8 @@ export function createWorldScene(Phaser) {
               if (!npc.dialogHistory) npc.dialogHistory = []
               npc.dialogHistory.push({ speaker: '玩家', text: choice.text, emotion: 'neutral' })
 
-              // ② 通知后端记录
-              this._onEvent({ type: 'npc_choice', npc, choice }, null)
+              // ② 通知后端记录（quest 类型会触发任务生成）
+              this._onEvent({ type: 'npc_choice', npc, choice, dialogHistory: npc.dialogHistory }, null)
 
               // ③ 清除当前所有选项按钮（不关闭对话框）
               choiceObjs.forEach(o => o.destroy())
@@ -1597,6 +1598,350 @@ export function createWorldScene(Phaser) {
     }
 
     // ─────────────────────────────────────────────
+    // 任务追踪 HUD（右下角）
+    // ─────────────────────────────────────────────
+
+    _buildQuestHud(activeQuests = []) {
+      const W = this.scale.width
+      const H = this.scale.height
+
+      // 先销毁旧的 HUD（updateQuestHud 时重建）
+      if (this._questHudObjs) {
+        this._questHudObjs.forEach(o => o?.destroy())
+      }
+      this._questHudObjs = []
+
+      if (!activeQuests || activeQuests.length === 0) return
+
+      // 最多显示 3 个任务
+      const displayQuests = activeQuests.slice(0, 3)
+      const lineH = 18
+      const panelW = 200
+      const panelH = 28 + displayQuests.length * (lineH + 4)
+      const panelX = W - panelW / 2 - 12
+      const panelY = H - panelH / 2 - 52  // 底部留出 52px（在操作提示之上）
+
+      const accentNum = this._hexToNum(this._worldConfig?.palette?.accent || '#7ecfff')
+
+      // 背景
+      const bg = this.add.rectangle(panelX, panelY, panelW, panelH, 0x000000, 0.6)
+        .setStrokeStyle(1, accentNum, 0.3)
+        .setScrollFactor(0).setDepth(50)
+
+      // 标题
+      const title = this.add.text(
+        panelX - panelW / 2 + 10,
+        panelY - panelH / 2 + 8,
+        '📜 任务追踪', {
+          fontSize: '10px',
+          color: `#${(accentNum).toString(16).padStart(6, '0')}`,
+          fontFamily: 'sans-serif',
+          fontStyle: 'bold'
+        }
+      ).setScrollFactor(0).setDepth(51)
+
+      this._questHudObjs.push(bg, title)
+
+      // 任务列表
+      displayQuests.forEach((q, i) => {
+        const qY = panelY - panelH / 2 + 26 + i * (lineH + 4)
+        const stages = q.stages || []
+        const progress = stages.length > 0
+          ? `${Math.min(q.currentStage || 0, stages.length - 1) + 1}/${stages.length}`
+          : ''
+
+        const questLine = this.add.text(
+          panelX - panelW / 2 + 10,
+          qY,
+          `◈ ${q.title}${progress ? ` [${progress}]` : ''}`, {
+            fontSize: '10px',
+            color: '#c8d8f0',
+            fontFamily: 'sans-serif',
+            wordWrap: { width: panelW - 20 }
+          }
+        ).setScrollFactor(0).setDepth(51)
+
+        this._questHudObjs.push(questLine)
+      })
+    }
+
+    updateQuestHud(activeQuests) {
+      this._buildQuestHud(activeQuests || [])
+    }
+
+    // ─────────────────────────────────────────────
+    // 任务接取确认面板
+    // ─────────────────────────────────────────────
+
+    showQuestOffer(quest, npc, onDecide) {
+      if (this._dialogOpen || this._eventOpen) return
+      this._eventOpen = true
+      this._player.sprite.body.setVelocity(0, 0)
+
+      const W = this.scale.width
+      const H = this.scale.height
+      const cx = W / 2
+      const cy = H / 2
+
+      const cardW = Math.min(480, W * 0.86)
+      const cardH = Math.min(360, H * 0.72)
+      const cardTop  = cy - cardH / 2
+      const cardLeft = cx - cardW / 2
+
+      // 遮罩
+      const mask = this.add.rectangle(cx, cy, W, H, 0x000000, 0)
+        .setScrollFactor(0).setDepth(200).setInteractive()
+
+      // 卡片背景
+      const cardG = this.add.graphics().setScrollFactor(0).setDepth(201).setAlpha(0)
+      cardG.fillStyle(0x060c1a, 0.98)
+      cardG.fillRoundedRect(cardLeft, cardTop, cardW, cardH, 10)
+      cardG.lineStyle(2, 0xd4af37, 0.85)
+      cardG.strokeRoundedRect(cardLeft, cardTop, cardW, cardH, 10)
+      // 顶部金条
+      cardG.fillStyle(0xd4af37, 0.6)
+      cardG.fillRoundedRect(cardLeft + 2, cardTop + 2, cardW - 4, 4, { tl: 8, tr: 8, bl: 0, br: 0 })
+
+      // 任务标题
+      const questTitle = this.add.text(cx, cardTop + 32, `📜 ${quest.title}`, {
+        fontSize: '18px', color: '#d4af37', fontFamily: 'serif',
+        fontStyle: 'bold', stroke: '#000', strokeThickness: 3
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(202).setAlpha(0)
+
+      // 发布者
+      const giverText = this.add.text(cx, cardTop + 56, `来自：${npc.name} [${npc.role || '路人'}]`, {
+        fontSize: '11px', color: 'rgba(180,200,255,0.65)', fontFamily: 'sans-serif'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(202).setAlpha(0)
+
+      // 分割线
+      const divG = this.add.graphics().setScrollFactor(0).setDepth(202).setAlpha(0)
+      divG.lineStyle(1, 0xd4af37, 0.25)
+      divG.lineBetween(cx - cardW * 0.38, cardTop + 68, cx + cardW * 0.38, cardTop + 68)
+
+      // 任务描述
+      const descText = this.add.text(cx, cardTop + 84, quest.desc, {
+        fontSize: '13px', color: '#c0d0e8', fontFamily: 'serif',
+        wordWrap: { width: cardW * 0.82 }, align: 'center', lineSpacing: 6
+      }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(202).setAlpha(0)
+
+      // 目标
+      const objText = this.add.text(cx, cardTop + 164, `▸ ${quest.objective}`, {
+        fontSize: '12px', color: '#88c8ff', fontFamily: 'sans-serif',
+        wordWrap: { width: cardW * 0.78 }, align: 'center'
+      }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(202).setAlpha(0)
+
+      // 道德提示（如果有）
+      let moralText = null
+      if (quest.moralNote) {
+        moralText = this.add.text(cx, cardTop + 194, `⚠ ${quest.moralNote}`, {
+          fontSize: '11px', color: '#cc9944', fontFamily: 'sans-serif', fontStyle: 'italic',
+          wordWrap: { width: cardW * 0.78 }, align: 'center'
+        }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(202).setAlpha(0)
+      }
+
+      // 奖励提示
+      const reward = quest.reward || {}
+      const rewardParts = []
+      if (reward.gold)         rewardParts.push(`${reward.gold} 金`)
+      if (reward.exp)          rewardParts.push(`${reward.exp} 经验`)
+      if (reward.item)         rewardParts.push(reward.item)
+      if (reward.specialNote)  rewardParts.push(reward.specialNote)
+      const rewardStr = rewardParts.length > 0 ? rewardParts.join(' · ') : '仅此一次机会'
+
+      const rewardText = this.add.text(cx, cardTop + cardH - 90, `奖励：${rewardStr}`, {
+        fontSize: '11px', color: '#88dd88', fontFamily: 'sans-serif'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(202).setAlpha(0)
+
+      // 接受 / 拒绝 按钮
+      const btnW = cardW * 0.38
+      const btnH = 40
+      const btnY  = cardTop + cardH - 44
+
+      // 接受按钮
+      const acceptG = this.add.graphics().setScrollFactor(0).setDepth(202).setAlpha(0)
+      const acceptHit = this.add.rectangle(cx - btnW / 2 - 8, btnY, btnW, btnH, 0xffffff, 0)
+        .setScrollFactor(0).setDepth(203).setInteractive({ useHandCursor: true })
+      const acceptText = this.add.text(cx - btnW / 2 - 8, btnY, '✓ 接受任务', {
+        fontSize: '14px', color: '#88ff88', fontFamily: 'sans-serif'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(204).setAlpha(0)
+
+      const drawAcceptBtn = (hovered) => {
+        acceptG.clear()
+        acceptG.fillStyle(hovered ? 0x0a3a1a : 0x061408, hovered ? 0.95 : 0.88)
+        acceptG.fillRoundedRect(cx - btnW - 8, btnY - btnH / 2, btnW, btnH, 6)
+        acceptG.lineStyle(hovered ? 2 : 1, hovered ? 0x44ff88 : 0x229944, hovered ? 0.9 : 0.5)
+        acceptG.strokeRoundedRect(cx - btnW - 8, btnY - btnH / 2, btnW, btnH, 6)
+      }
+      drawAcceptBtn(false)
+
+      // 拒绝按钮
+      const refuseG = this.add.graphics().setScrollFactor(0).setDepth(202).setAlpha(0)
+      const refuseHit = this.add.rectangle(cx + btnW / 2 + 8, btnY, btnW, btnH, 0xffffff, 0)
+        .setScrollFactor(0).setDepth(203).setInteractive({ useHandCursor: true })
+      const refuseText = this.add.text(cx + btnW / 2 + 8, btnY, '✕ 婉言谢绝', {
+        fontSize: '14px', color: '#cc6666', fontFamily: 'sans-serif'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(204).setAlpha(0)
+
+      const drawRefuseBtn = (hovered) => {
+        refuseG.clear()
+        refuseG.fillStyle(hovered ? 0x3a0a0a : 0x140606, hovered ? 0.95 : 0.88)
+        refuseG.fillRoundedRect(cx + 8, btnY - btnH / 2, btnW, btnH, 6)
+        refuseG.lineStyle(hovered ? 2 : 1, hovered ? 0xff5555 : 0x882222, hovered ? 0.9 : 0.5)
+        refuseG.strokeRoundedRect(cx + 8, btnY - btnH / 2, btnW, btnH, 6)
+      }
+      drawRefuseBtn(false)
+
+      const allObjs = [mask, cardG, questTitle, giverText, divG, descText, objText,
+        rewardText, acceptG, acceptHit, acceptText, refuseG, refuseHit, refuseText]
+      if (moralText) allObjs.push(moralText)
+
+      const cleanup = () => {
+        allObjs.forEach(o => o?.destroy())
+        this._eventOpen = false
+        this._dialogCloseCooldown = true
+        this.time.delayedCall(120, () => { this._dialogCloseCooldown = false })
+      }
+
+      acceptHit.on('pointerover', () => { drawAcceptBtn(true);  acceptText.setColor('#aaffaa') })
+      acceptHit.on('pointerout',  () => { drawAcceptBtn(false); acceptText.setColor('#88ff88') })
+      acceptHit.on('pointerdown', () => {
+        cleanup()
+        onDecide && onDecide(true)
+      })
+
+      refuseHit.on('pointerover', () => { drawRefuseBtn(true);  refuseText.setColor('#ff9999') })
+      refuseHit.on('pointerout',  () => { drawRefuseBtn(false); refuseText.setColor('#cc6666') })
+      refuseHit.on('pointerdown', () => {
+        cleanup()
+        onDecide && onDecide(false)
+      })
+
+      // 淡入动画
+      this.tweens.add({ targets: mask, alpha: 0.65, duration: 200 })
+      this.tweens.add({
+        targets: [cardG, questTitle, giverText, divG, descText, objText, rewardText,
+          acceptG, acceptText, refuseG, refuseText, ...(moralText ? [moralText] : [])],
+        alpha: 1, duration: 300, ease: 'Power2.easeOut', delay: 80
+      })
+    }
+
+    // ─────────────────────────────────────────────
+    // 任务接取通知动画
+    // ─────────────────────────────────────────────
+
+    showQuestAccepted(quest) {
+      const W = this.scale.width
+      const H = this.scale.height
+
+      // 顶部滑入通知条
+      const bannerBg = this.add.rectangle(W / 2, -36, W * 0.65, 44, 0x0a1e0a, 0.95)
+        .setStrokeStyle(1.5, 0x44cc88, 0.8)
+        .setScrollFactor(0).setDepth(300)
+
+      const bannerText = this.add.text(W / 2, -36, `📜 新任务：${quest.title}`, {
+        fontSize: '14px', color: '#88ffaa', fontFamily: 'serif', fontStyle: 'bold'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(301)
+
+      const subText = this.add.text(W / 2, -36 + 16, quest.objective, {
+        fontSize: '11px', color: 'rgba(136,220,170,0.7)', fontFamily: 'sans-serif'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(301)
+
+      // 向下滑入
+      const targetY = 36
+      this.tweens.add({
+        targets: [bannerBg, bannerText, subText],
+        y: (target, key, value) => value + targetY + 36,
+        duration: 380, ease: 'Power2.easeOut',
+        onComplete: () => {
+          // 停留后滑出
+          this.time.delayedCall(3000, () => {
+            this.tweens.add({
+              targets: [bannerBg, bannerText, subText],
+              y: (target, key, value) => value - targetY - 36,
+              alpha: 0,
+              duration: 350, ease: 'Power2.easeIn',
+              onComplete: () => {
+                bannerBg.destroy(); bannerText.destroy(); subText.destroy()
+              }
+            })
+          })
+        }
+      })
+
+      // 更新任务 HUD
+      if (this._playerState) {
+        this._buildQuestHud(this._playerState.activeQuests || [])
+      }
+    }
+
+    // ─────────────────────────────────────────────
+    // 任务完成通知动画
+    // ─────────────────────────────────────────────
+
+    showQuestCompleted(quest) {
+      const W = this.scale.width
+      const H = this.scale.height
+
+      // 金色光芒
+      const glow = this.add.rectangle(W / 2, H / 2, W, H, 0xd4af37, 0)
+        .setScrollFactor(0).setDepth(290)
+      this.tweens.add({
+        targets: glow,
+        alpha: { from: 0, to: 0.08 },
+        duration: 200, yoyo: true, repeat: 1,
+        onComplete: () => glow.destroy()
+      })
+
+      // 金色通知条
+      const bannerBg = this.add.rectangle(W / 2, -36, W * 0.65, 52, 0x1a1200, 0.96)
+        .setStrokeStyle(2, 0xd4af37, 0.9)
+        .setScrollFactor(0).setDepth(300)
+
+      const bannerText = this.add.text(W / 2, -36 - 8, `✦ 任务完成！`, {
+        fontSize: '13px', color: '#d4af37', fontFamily: 'sans-serif', fontStyle: 'bold'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(301)
+
+      const titleText = this.add.text(W / 2, -36 + 10, quest.title, {
+        fontSize: '16px', color: '#f5e090', fontFamily: 'serif', fontStyle: 'bold'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(301)
+
+      // 奖励显示
+      const reward = quest.reward || {}
+      const parts = []
+      if (reward.gold) parts.push(`+${reward.gold}💰`)
+      if (reward.exp)  parts.push(`+${reward.exp}经验`)
+      if (reward.item) parts.push(reward.item)
+      const rewardStr = parts.length > 0 ? parts.join('  ') : ''
+
+      let rewardText = null
+      if (rewardStr) {
+        rewardText = this.add.text(W / 2, -36 + 26, rewardStr, {
+          fontSize: '11px', color: '#88dd88', fontFamily: 'monospace'
+        }).setOrigin(0.5).setScrollFactor(0).setDepth(301)
+      }
+
+      const targets = [bannerBg, bannerText, titleText, ...(rewardText ? [rewardText] : [])]
+      const targetY = 40
+
+      this.tweens.add({
+        targets,
+        y: (target, key, value) => value + targetY + 36,
+        duration: 420, ease: 'Power2.easeOut',
+        onComplete: () => {
+          this.time.delayedCall(3500, () => {
+            this.tweens.add({
+              targets,
+              y: (target, key, value) => value - targetY - 36,
+              alpha: 0,
+              duration: 380, ease: 'Power2.easeIn',
+              onComplete: () => targets.forEach(t => t.destroy())
+            })
+          })
+        }
+      })
+    }
+
+    // ─────────────────────────────────────────────
     // HUD（抬头显示）
     // ─────────────────────────────────────────────
 
@@ -1680,6 +2025,10 @@ export function createWorldScene(Phaser) {
         color: 'rgba(255,255,255,0.28)',
         fontFamily: 'sans-serif'
       }).setOrigin(1, 1).setScrollFactor(0).setDepth(50)
+
+      // ── 任务追踪 HUD（右下角，操作提示上方）────────
+      this._questHudObjs = []
+      this._buildQuestHud(this._playerState?.activeQuests || [])
     }
 
     _updateHudHp() {

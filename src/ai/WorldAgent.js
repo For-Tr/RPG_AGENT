@@ -1,12 +1,14 @@
 /**
  * WorldAgent.js
- * AI 开放世界导演：调用 LLM 生成区域内容、NPC 对话、随机事件
+ * AI 开放世界导演：调用 LLM 生成区域内容、NPC 对话、随机事件、任务
  *
  * 核心设计：
- * 1. generateWorldConfig  - 根据玩家输入生成完整世界配置（主题/地图/角色）
- * 2. generateZone         - 动态生成区域（地形描述、NPC列表、可用事件）
- * 3. generateNpcDialog    - 根据玩家历史和 NPC 状态生成动态对话
- * 4. generateEventOutcome - 根据玩家选择生成事件结果
+ * 1. generateWorldConfig      - 根据玩家输入生成完整世界配置（主题/地图/角色）
+ * 2. generateZone             - 动态生成区域（地形描述、NPC列表、可用事件）
+ * 3. generateNpcDialog        - 根据玩家历史和 NPC 状态生成动态对话（含记忆）
+ * 4. generateNpcDialogStream  - 流式版本（SSE）
+ * 5. generateEventOutcome     - 根据玩家选择生成事件结果
+ * 6. generateQuestFromNpc     - 根据 NPC 和世界状态生成情境任务
  *
  * 输出格式均为可解析的 JSON，后端缓存到 world_zone_cache 表
  */
@@ -149,10 +151,11 @@ const ZONE_SYSTEM = `你是 AI 开放世界游戏的区域生成器。
     {
       "id": "npc_id",
       "name": "NPC名字",
-      "role": "商人|任务者|敌人|路人",
-      "greeting": "NPC初次见面的开口话（一句话，有个性）",
-      "quest": null,
-      "shopItems": null
+      "role": "商人|任务者|敌人|路人|信息者",
+      "trait": "性格特点（两个词）",
+      "greeting": "NPC初次见面的开口话（一句话，有个性，不要太热情）",
+      "secretHint": "NPC隐藏的秘密或动机（一句话，供AI内部参考）",
+      "quest": null
     }
   ],
   "events": [
@@ -160,9 +163,9 @@ const ZONE_SYSTEM = `你是 AI 开放世界游戏的区域生成器。
       "id": "evt_1",
       "trigger": "random|enter|interact",
       "title": "事件标题",
-      "desc": "事件描述（1-2句）",
+      "desc": "事件描述（1-2句，制造张力）",
       "choices": [
-        { "text": "选择文字", "type": "combat|skill|explore|flee" }
+        { "text": "选择文字", "type": "combat|skill|explore|flee|negotiate" }
       ]
     }
   ],
@@ -172,10 +175,10 @@ const ZONE_SYSTEM = `你是 AI 开放世界游戏的区域生成器。
 
 【规范】
 - landmarks 2-4 个，x/y 为 0-1 的归一化坐标
-- npcs 1-3 个，role 影响 NPC 图标和行为
-- events 2-4 个，至少含 1 个 random 触发
+- npcs 1-3 个，每个NPC有自己的秘密动机（secretHint），让对话更有深度
+- events 2-4 个，至少含 1 个 random 触发，事件描述要有具体画面感
 - dangerLevel 1-5，影响遭遇战频率
-- 所有文字必须契合世界主题和玩家当前状态`
+- 所有内容必须契合世界主题，避免俗套`
 
 export async function generateZone({ worldConfig, zone, playerState, eventLog, apiKey }) {
   const userMessage = `
@@ -193,7 +196,8 @@ ID: ${zone.id}
 职业: ${playerState.class || worldConfig.playerClass}
 HP: ${playerState.hp}/${playerState.maxHp}
 等级: ${playerState.level || 1}
-已访问区域: ${(playerState.visitedZones || []).join(', ') || '无'}
+已访问区域: ${(playerState.visitedZones || []).slice(-5).join(', ') || '无'}
+进行中任务: ${(playerState.activeQuests || []).map(q => q.title).join(', ') || '无'}
 
 【近期事件】
 ${(eventLog || []).slice(-5).join('\n') || '（刚开始冒险）'}
@@ -205,33 +209,44 @@ ${(eventLog || []).slice(-5).join('\n') || '（刚开始冒险）'}
 }
 
 // ─────────────────────────────────────────────────────────
-// 3. 生成 NPC 对话
+// 3. 生成 NPC 对话（含记忆系统）
 // ─────────────────────────────────────────────────────────
 
 const NPC_DIALOG_SYSTEM = `你是 AI 开放世界游戏的 NPC 对话生成器。
-根据 NPC 信息、玩家状态和对话历史，生成自然的多轮对话。
+根据 NPC 信息、玩家状态、对话历史和 NPC 的记忆，生成有深度的对话。
 
 【输出格式】只输出 JSON：
 {
   "lines": [
-    { "speaker": "npc名字", "text": "对话内容", "emotion": "neutral|happy|angry|sad|fear|curious" }
+    { "speaker": "npc名字", "text": "对话内容", "emotion": "neutral|happy|angry|sad|fear|curious|suspicious|relieved|reluctant" }
   ],
   "choices": [
-    { "text": "玩家回应选项", "type": "quest|buy|info|bye|challenge", "effect": "简述效果" }
+    { "text": "玩家回应选项（简洁，15字以内）", "type": "quest|buy|info|bye|challenge|promise|refuse", "effect": "简述效果" }
   ],
   "relationChange": 0,
-  "questUnlocked": null,
+  "questProgress": null,
   "itemsForSale": null
 }
 
-【规范】
-- lines 1-3 条（NPC 主动说的话），有情绪变化
-- choices 2-4 个，类型影响后续剧情
-- relationChange 范围 -10 到 +10
-- questUnlocked: null 或 { id, title, desc, reward }
-- itemsForSale: null 或 [{ name, price, desc }]（商人时使用）`
+【对话设计核心原则】
+1. NPC 有自己的利益、恐惧、秘密——不只是信息机器
+2. 如果 NPC 记得玩家（memories非空），对话必须有所体现：语气不同、主动提起、态度变化
+3. 如果玩家有与该NPC相关的任务，NPC应主动问进展或有所暗示
+4. 选项要有道德重量：可以是承诺、拒绝、质疑，而不只是"接受任务/告别"
+5. questProgress: null 或 { questId, advance: true/false, note: "进展描述" }（仅当对话推进了任务）
+6. relationChange 基于这次对话的实际互动，范围 -15 到 +15
+7. 如果是商人，itemsForSale: [{ name, price, desc }]`
 
-export async function generateNpcDialog({ worldConfig, npc, playerState, dialogHistory, apiKey }) {
+export async function generateNpcDialog({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey }) {
+  const memoriesText = (npcMemories || []).length > 0
+    ? npcMemories.slice(-4).map(m => `- ${m}`).join('\n')
+    : '（首次相遇）'
+
+  const activeQuestText = (activeQuests || []).filter(q => q.npcId === npc.id || q.relatedNpcs?.includes(npc.id)).length > 0
+    ? (activeQuests).filter(q => q.npcId === npc.id || q.relatedNpcs?.includes(npc.id))
+        .map(q => `[${q.status}] ${q.title}: ${q.desc}`).join('\n')
+    : '无'
+
   const userMessage = `
 【世界主题】${worldConfig.theme}
 
@@ -239,21 +254,25 @@ export async function generateNpcDialog({ worldConfig, npc, playerState, dialogH
 名字: ${npc.name}
 角色: ${npc.role}
 性格: ${npc.trait || '普通'}
-玩家与该 NPC 的好感度: ${npc.relation || 0}
-NPC 初次台词: ${npc.greeting || '……'}
+NPC的秘密动机: ${npc.secretHint || '未知'}
+好感度: ${npc.relation || 0}
+初次台词: ${npc.greeting || '……'}
+
+【NPC 对玩家的记忆】
+${memoriesText}
 
 【玩家状态】
 名字: ${playerState.name || worldConfig.playerName}
 等级: ${playerState.level || 1}
-完成任务: ${(playerState.completedQuests || []).join(', ') || '无'}
-携带物品: ${(playerState.items || []).join(', ') || '无'}
+与该NPC相关的任务: ${activeQuestText}
+携带物品: ${(playerState.items || []).slice(0, 5).join(', ') || '无'}
 
-【对话历史（最近6条）】
-${(dialogHistory || []).slice(-6).map(d => `${d.speaker}: ${d.text}`).join('\n') || '（首次对话）'}
+【本次对话历史（最近8条）】
+${(dialogHistory || []).slice(-8).map(d => `${d.speaker}: ${d.text}`).join('\n') || '（刚开始对话）'}
 
-请根据对话历史续接，尤其注意玩家最后说的话并给出合理回应。`.trim()
+请续接对话，记住NPC的性格和秘密，让回应有层次感。`.trim()
 
-const raw = await callGlm
+  const raw = await callGlm(apiKey, NPC_DIALOG_SYSTEM, userMessage, 0.85)
   return parseJsonSafe(raw)
 }
 
@@ -271,7 +290,16 @@ const raw = await callGlm
  *   data: {"type":"done","result":{...}}\n\n  — 完整解析结果（流结束时）
  *   data: {"type":"error","msg":"..."}\n\n    — 错误
  */
-export async function* generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, apiKey }) {
+export async function* generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey }) {
+  const memoriesText = (npcMemories || []).length > 0
+    ? npcMemories.slice(-4).map(m => `- ${m}`).join('\n')
+    : '（首次相遇）'
+
+  const activeQuestText = (activeQuests || []).filter(q => q.npcId === npc.id || (q.relatedNpcs || []).includes(npc.id)).length > 0
+    ? (activeQuests).filter(q => q.npcId === npc.id || (q.relatedNpcs || []).includes(npc.id))
+        .map(q => `[${q.status}] ${q.title}: ${q.desc}`).join('\n')
+    : '无'
+
   const userMessage = `
 【世界主题】${worldConfig.theme}
 
@@ -279,19 +307,23 @@ export async function* generateNpcDialogStream({ worldConfig, npc, playerState, 
 名字: ${npc.name}
 角色: ${npc.role}
 性格: ${npc.trait || '普通'}
-玩家与该 NPC 的好感度: ${npc.relation || 0}
-NPC 初次台词: ${npc.greeting || '……'}
+NPC的秘密动机: ${npc.secretHint || '未知'}
+好感度: ${npc.relation || 0}
+初次台词: ${npc.greeting || '……'}
+
+【NPC 对玩家的记忆】
+${memoriesText}
 
 【玩家状态】
 名字: ${playerState.name || worldConfig.playerName}
 等级: ${playerState.level || 1}
-完成任务: ${(playerState.completedQuests || []).join(', ') || '无'}
-携带物品: ${(playerState.items || []).join(', ') || '无'}
+与该NPC相关的任务: ${activeQuestText}
+携带物品: ${(playerState.items || []).slice(0, 5).join(', ') || '无'}
 
-【对话历史（最近6条）】
-${(dialogHistory || []).slice(-6).map(d => `${d.speaker}: ${d.text}`).join('\n') || '（首次对话）'}
+【本次对话历史（最近8条）】
+${(dialogHistory || []).slice(-8).map(d => `${d.speaker}: ${d.text}`).join('\n') || '（刚开始对话）'}
 
-请根据对话历史续接，尤其注意玩家最后说的话并给出合理回应。`.trim()
+请续接对话，记住NPC的性格和秘密，让回应有层次感。`.trim()
 
   const response = await fetch('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
     method: 'POST',
@@ -306,7 +338,7 @@ ${(dialogHistory || []).slice(-6).map(d => `${d.speaker}: ${d.text}`).join('\n')
         { role: 'system', content: NPC_DIALOG_SYSTEM },
         { role: 'user',   content: userMessage }
       ],
-      temperature: 0.8,
+      temperature: 0.82,
     })
   })
 
@@ -369,8 +401,8 @@ const EVENT_OUTCOME_SYSTEM = `你是 AI 开放世界游戏的事件裁判。
 
 【输出格式】只输出 JSON：
 {
-  "narrative": "事件经过描述（2-4句，生动有画面感）",
-  "outcome": "success|failure|partial|escape",
+  "narrative": "事件经过描述（2-4句，生动有画面感，结果应合理而非总是好/坏）",
+  "outcome": "success|failure|partial|escape|twist",
   "effects": {
     "hpChange": 0,
     "goldChange": 0,
@@ -385,10 +417,11 @@ const EVENT_OUTCOME_SYSTEM = `你是 AI 开放世界游戏的事件裁判。
 }
 
 【规范】
-- narrative 描述必须根据 outcome 调整情绪基调
+- narrative 根据 outcome 调整情绪基调，twist 表示意外反转
 - hpChange 负数=受伤，combat 类型失败通常 -10 到 -30
-- goldChange 正数=获得，负数=失去
-- expChange 0-50，成功获得更多
+- goldChange 正数=获得，负数=失去；negotiate 成功可获得更多
+- expChange 0-50，成功获得更多，partial 减半
+- outcome "twist" 表示出乎意料的结果（可能好也可能坏）
 - summary 简洁，用第三人称（"玩家xxx"）`
 
 export async function generateEventOutcome({ worldConfig, event, choice, playerState, apiKey }) {
@@ -409,7 +442,7 @@ HP: ${playerState.hp}/${playerState.maxHp}
 等级: ${playerState.level || 1}
 携带物品: ${(playerState.items || []).join(', ') || '无'}
 
-请生成这个选择的结果。`.trim()
+请生成这个选择的结果，结果要有合理性，偶尔可以有反转。`.trim()
 
   const raw = await callGlm(apiKey, EVENT_OUTCOME_SYSTEM, userMessage, 0.9)
   return parseJsonSafe(raw)
@@ -432,5 +465,79 @@ export async function generateCombatCtx({ worldConfig, zone, enemy, playerState,
 
   const msg = `世界：${worldConfig.theme} | 区域：${zone.name} | 敌人：${enemy} | 玩家等级：${playerState.level || 1}`
   const raw = await callGlm(apiKey, system, msg, 0.7)
+  return parseJsonSafe(raw)
+}
+
+// ─────────────────────────────────────────────────────────
+// 6. 从情境生成任务（非俗套的 NPC 任务系统）
+// ─────────────────────────────────────────────────────────
+
+const QUEST_SYSTEM = `你是 AI 游戏的任务设计师。
+根据 NPC 的背景、世界状态和玩家当前处境，生成一个情境化的任务。
+
+【任务设计原则】
+- 任务必须有具体原因（为什么是玩家？为什么现在？）
+- 不要俗套的"去杀X个怪/收集X个材料"，要有叙事意义
+- 任务可以有道德模糊性——没有绝对的对与错
+- 完成方式可以多元：可以正面解决、迂回规避、甚至拒绝执行
+- 奖励不一定是金币，可以是信息、人脉、或只是良心安慰
+
+【输出格式】只输出 JSON：
+{
+  "id": "quest_唯一标识（英文下划线）",
+  "title": "任务标题（10字以内，有张力）",
+  "desc": "任务描述（2-3句，说清楚背景、目标、为什么玩家需要关心）",
+  "giver": "任务发布者NPC名字",
+  "npcId": "NPC的id",
+  "objective": "具体目标描述（1句话，明确可操作）",
+  "type": "find|deliver|investigate|negotiate|protect|choice",
+  "moralNote": "道德提示（可能的两难困境，或留空）",
+  "stages": [
+    { "id": "stage_1", "desc": "阶段描述", "hint": "可选线索提示" }
+  ],
+  "reward": {
+    "gold": 0,
+    "exp": 30,
+    "item": null,
+    "relationChange": 10,
+    "specialNote": "特殊奖励说明（如：获得某人信任/解锁某个区域/知道了某个秘密）"
+  },
+  "consequence": "如果玩家失败或拒绝，会发生什么（一句话）",
+  "relatedZones": [],
+  "relatedNpcs": [],
+  "timeLimit": null
+}`
+
+export async function generateQuestFromNpc({ worldConfig, npc, playerState, worldState, zone, eventLog, apiKey }) {
+  const userMessage = `
+【世界主题】${worldConfig.theme} - ${worldConfig.description}
+
+【任务发布 NPC】
+名字: ${npc.name}
+角色: ${npc.role}
+性格: ${npc.trait || '普通'}
+隐藏动机: ${npc.secretHint || '未知'}
+与玩家好感度: ${npc.relation || 0}
+
+【当前区域】
+区域: ${zone.name}（${zone.type}）
+危险等级: ${zone.dangerLevel || 1}
+
+【玩家状态】
+名字: ${playerState.name || worldConfig.playerName}
+职业: ${playerState.class || worldConfig.playerClass}
+等级: ${playerState.level || 1}
+已完成任务: ${(playerState.completedQuests || []).slice(-3).join(', ') || '无'}
+进行中任务: ${(playerState.activeQuests || []).map(q => q.title).join(', ') || '无'}
+
+【近期世界事件】
+${(eventLog || []).slice(-4).join('\n') || '（刚开始冒险）'}
+
+【全局标记】
+${(worldState?.flags || []).slice(-5).join(', ') || '无'}
+
+请生成一个与这个NPC性格、处境紧密相关的情境任务。任务要有真实的叙事逻辑。`.trim()
+
+  const raw = await callGlm(apiKey, QUEST_SYSTEM, userMessage, 0.88)
   return parseJsonSafe(raw)
 }

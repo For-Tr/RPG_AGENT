@@ -778,10 +778,10 @@ app.post(`${BASE}/api/world/npc-dialog`, async (req, res) => {
   }
 })
 
-// POST /mvp/api/world/npc-dialog-stream  NPC 对话 SSE 流式
+// POST /mvp/api/world/npc-dialog-stream  NPC 对话 SSE 流式（含记忆 + 任务上下文）
 app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
   try {
-    const { worldConfig, npc, playerState, dialogHistory, apiKey } = req.body
+    const { worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey } = req.body
     if (!npc || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
 
     res.writeHead(200, {
@@ -792,7 +792,7 @@ app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
     })
 
     const { generateNpcDialogStream } = await import('./ai/WorldAgent.js')
-    for await (const chunk of generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, apiKey })) {
+    for await (const chunk of generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey })) {
       res.write(chunk)
     }
     res.end()
@@ -801,6 +801,19 @@ app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
       res.write(`data: ${JSON.stringify({ type: 'error', msg: e.message })}\n\n`)
       res.end()
     } catch {}
+  }
+})
+
+// POST /mvp/api/world/gen-quest  AI 生成情境任务
+app.post(`${BASE}/api/world/gen-quest`, async (req, res) => {
+  try {
+    const { worldConfig, npc, playerState, worldState, zone, eventLog, apiKey } = req.body
+    if (!npc || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
+    const { generateQuestFromNpc } = await import('./ai/WorldAgent.js')
+    const quest = await generateQuestFromNpc({ worldConfig, npc, playerState, worldState, zone, eventLog, apiKey })
+    res.json(quest)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
   }
 })
 

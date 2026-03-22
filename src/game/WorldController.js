@@ -57,7 +57,10 @@ export class WorldController {
       ? (typeof initialSave.worldState === 'string'
           ? JSON.parse(initialSave.worldState)
           : initialSave.worldState)
-      : { visitedZones: [], npcRelations: {}, flags: [] }
+      : { visitedZones: [], npcRelations: {}, flags: [], npcMemories: {} }
+
+    // 兼容旧存档（没有 npcMemories 字段）
+    if (!this._worldState.npcMemories) this._worldState.npcMemories = {}
 
     // ── 事件日志 ────────────────────────────────
     this._eventLog = initialSave?.eventLog
@@ -68,6 +71,14 @@ export class WorldController {
 
     // ── 当前区域 ────────────────────────────────
     this._currentZoneId = initialSave?.currentZone || worldConfig.startZone || 'start'
+
+    // ── 任务系统 ────────────────────────────────
+    // activeQuests: [{ id, title, desc, giver, npcId, objective, type, stages, reward,
+    //                  consequence, relatedZones, relatedNpcs, moralNote,
+    //                  status: 'active'|'completed'|'failed',
+    //                  currentStage: 0, acceptedAt, completedAt }]
+    if (!this._playerState.activeQuests) this._playerState.activeQuests = []
+    if (!this._playerState.completedQuests) this._playerState.completedQuests = []
 
     // ── 区域内容缓存（内存 + 服务端预热）──────────
     this._zoneCaches = { ...zoneCaches }
@@ -102,6 +113,7 @@ export class WorldController {
       items:            [...(worldConfig.startItems || [])],
       visitedZones:     [],
       completedQuests:  [],
+      activeQuests:     [],
     }
 
     if (!save?.playerState) return base
@@ -118,6 +130,17 @@ export class WorldController {
   // ─────────────────────────────────────────────
 
   async launch(overlayEl) {
+    // ── 首次进入：显示世界生成加载动画 ─────────────
+    this._showWorldInitOverlay()
+
+    // 让 _onStatus 的文字同步更新到动画提示行
+    const _origOnStatus = this._onStatus
+    this._onStatus = (msg) => {
+      _origOnStatus(msg)
+      const hint = document.getElementById('world-init-hint')
+      if (hint && msg) hint.textContent = msg
+    }
+
     this._onStatus('⚔ 准备进入世界…')
 
     // 加载当前区域内容
@@ -127,6 +150,9 @@ export class WorldController {
 
     // 懒加载 Phaser
     const Phaser = await import('phaser').then(m => m.default)
+
+    // 恢复原始 _onStatus（避免后续 zone 切换时也带着这个 hook）
+    this._onStatus = _origOnStatus
 
     return new Promise((resolve) => {
       if (overlayEl) {
@@ -158,7 +184,7 @@ export class WorldController {
           // 区域切换
           onZoneChange: (targetId, dir) => this._handleZoneChange(targetId, dir),
 
-          // 事件处理（NPC对话/随机事件/战斗）
+          // 事件处理（NPC对话/随机事件/战斗/任务）
           onEvent: (eventData, callback) => this._handleEvent(eventData, callback),
 
           // 战斗回调
@@ -199,6 +225,9 @@ export class WorldController {
         }
       })
 
+      // Phaser 启动后隐藏世界初始化加载动画
+      setTimeout(() => this._hideWorldInitOverlay(), 700)
+
       this._onStatus('')
 
       // 存档区域切换处理
@@ -206,6 +235,219 @@ export class WorldController {
       this._phaserResolve      = resolve
       this._phaserPhaser       = Phaser
     })
+  }
+
+  // ─────────────────────────────────────────────
+  // 世界初始化加载动画（首次进入时）
+  // ─────────────────────────────────────────────
+
+  _showWorldInitOverlay() {
+    // 防止重复
+    const existing = document.getElementById('world-init-overlay')
+    if (existing) existing.remove()
+
+    const overlay = document.createElement('div')
+    overlay.id = 'world-init-overlay'
+
+    const worldConfig  = this._worldConfig
+    const accentColor  = worldConfig?.palette?.accent || '#7ecfff'
+    const worldTitle   = worldConfig?.title   || '未知世界'
+    const worldTheme   = worldConfig?.theme   || 'fantasy'
+    const startZoneMeta = this._getZoneMeta(this._currentZoneId)
+    const startZoneName = startZoneMeta?.name || '起始之地'
+
+    // 主题图标
+    const themeIcons = {
+      fantasy:   '⚔',  cyberpunk: '⚡', scifi: '🚀',
+      wuxia:     '🗡',  modern:    '🏙', horror: '💀',
+    }
+    const icon = themeIcons[worldTheme] || '🌍'
+
+    // 随机入场台词
+    const flavors = [
+      '命运的齿轮开始转动…',
+      '一段新的传说即将诞生…',
+      '世界在等待冒险者的到来…',
+      '你的选择将改变一切…',
+      '未知的征途就此展开…',
+    ]
+    const flavor = flavors[Math.floor(Math.random() * flavors.length)]
+
+    overlay.style.cssText = `
+      position: absolute;
+      inset: 0;
+      z-index: 500;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 16px;
+      opacity: 0;
+      transition: opacity 0.3s ease;
+      pointer-events: all;
+      font-family: serif, sans-serif;
+      overflow: hidden;
+      background: radial-gradient(ellipse at 50% 60%, rgba(15,10,30,0.98), rgba(3,3,10,0.99));
+    `
+
+    overlay.innerHTML = `
+      <style>
+        @keyframes wi-float {
+          0%,100% { transform: translateY(0); }
+          50%      { transform: translateY(-8px); }
+        }
+        @keyframes wi-glow {
+          0%,100% { opacity: 0.3; transform: scale(1); }
+          50%      { opacity: 0.6; transform: scale(1.12); }
+        }
+        @keyframes wi-stars {
+          0%   { opacity: 0; transform: scale(0) rotate(0deg); }
+          50%  { opacity: 1; }
+          100% { opacity: 0; transform: scale(1.5) rotate(180deg); }
+        }
+        @keyframes wi-title-in {
+          from { opacity: 0; letter-spacing: 0.6em; filter: blur(4px); }
+          to   { opacity: 1; letter-spacing: 0.18em; filter: blur(0); }
+        }
+        @keyframes wi-bar-fill {
+          from { transform: scaleX(0); }
+          to   { transform: scaleX(1); }
+        }
+      </style>
+
+      <!-- 背景辉光 -->
+      <div style="
+        position: absolute; inset: 0; pointer-events: none;
+        background: radial-gradient(ellipse 55% 35% at 50% 50%, ${accentColor}18, transparent);
+        animation: wi-glow 2.5s ease-in-out infinite;
+      "></div>
+
+      <!-- 星光粒子（纯 CSS） -->
+      <div style="position:absolute;inset:0;pointer-events:none;overflow:hidden;">
+        ${Array.from({ length: 12 }, (_, i) => {
+          const x = Math.random() * 100
+          const y = Math.random() * 100
+          const delay = (Math.random() * 2).toFixed(1)
+          const size = (Math.random() * 3 + 1).toFixed(1)
+          return `<div style="
+            position:absolute; left:${x}%; top:${y}%;
+            width:${size}px; height:${size}px; border-radius:50%;
+            background:${accentColor};
+            animation: wi-stars ${(Math.random() * 2 + 1.5).toFixed(1)}s ease-in-out ${delay}s infinite;
+            opacity:0;
+          "></div>`
+        }).join('')}
+      </div>
+
+      <!-- 主体内容 -->
+      <div style="position:relative;z-index:2;text-align:center;">
+        <!-- 主图标 -->
+        <div style="
+          font-size: 60px; line-height:1; margin-bottom: 18px;
+          animation: wi-float 3s ease-in-out infinite;
+          filter: drop-shadow(0 0 20px ${accentColor});
+        ">${icon}</div>
+
+        <!-- 世界标题 -->
+        <div style="
+          font-size: 28px; font-weight: bold;
+          color: ${accentColor};
+          letter-spacing: 0.18em;
+          text-shadow: 0 0 30px ${accentColor}88, 0 0 60px ${accentColor}44;
+          animation: wi-title-in 0.8s ease-out forwards;
+          margin-bottom: 6px;
+        ">${worldTitle}</div>
+
+        <!-- 起始区域 -->
+        <div style="
+          font-size: 13px;
+          color: rgba(180,210,255,0.5);
+          letter-spacing: 0.1em;
+          margin-bottom: 20px;
+        ">起始于「${startZoneName}」</div>
+
+        <!-- 分隔线 -->
+        <div style="
+          width: 180px; height: 1px; margin: 0 auto 18px;
+          background: linear-gradient(90deg, transparent, ${accentColor}66, transparent);
+        "></div>
+
+        <!-- 入场台词 -->
+        <div style="
+          font-size: 14px;
+          color: rgba(200,220,255,0.7);
+          letter-spacing: 0.06em;
+          font-style: italic;
+          margin-bottom: 22px;
+        ">${flavor}</div>
+      </div>
+
+      <!-- 进度条 -->
+      <div style="
+        width: 220px; height: 3px;
+        background: rgba(255,255,255,0.07);
+        border-radius: 2px; overflow: hidden;
+        position: relative; z-index: 2;
+      ">
+        <div id="world-init-bar" style="
+          height: 100%; width: 0%;
+          background: linear-gradient(90deg, ${accentColor}66, ${accentColor}, ${accentColor}66);
+          border-radius: 2px;
+          transition: width 0.12s linear;
+          box-shadow: 0 0 8px ${accentColor};
+        "></div>
+      </div>
+
+      <!-- 提示文字（_onStatus 会更新这里） -->
+      <div id="world-init-hint" style="
+        font-size: 12px;
+        color: rgba(160,190,255,0.4);
+        letter-spacing: 0.06em;
+        position: relative; z-index: 2;
+        font-family: sans-serif;
+        min-height: 16px;
+      ">准备进入世界…</div>
+    `
+
+    // 挂载到 world-canvas-mount
+    const mountEl = document.getElementById('world-canvas-mount')
+      || document.getElementById('world-screen')
+      || document.body
+    mountEl.appendChild(overlay)
+
+    // 淡入
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { overlay.style.opacity = '1' })
+    })
+
+    // 进度条缓慢推进（AI 生成区域耗时较长）
+    let progress = 0
+    this._worldInitBarTimer = setInterval(() => {
+      progress = Math.min(progress + Math.random() * 4 + 1, 88)
+      const bar = document.getElementById('world-init-bar')
+      if (bar) bar.style.width = progress + '%'
+    }, 180)
+  }
+
+  _hideWorldInitOverlay() {
+    if (this._worldInitBarTimer) {
+      clearInterval(this._worldInitBarTimer)
+      this._worldInitBarTimer = null
+    }
+
+    const overlay = document.getElementById('world-init-overlay')
+    if (!overlay) return
+
+    // 进度条冲到 100%
+    const bar = document.getElementById('world-init-bar')
+    if (bar) bar.style.width = '100%'
+
+    // 淡出
+    setTimeout(() => {
+      overlay.style.transition = 'opacity 0.4s ease'
+      overlay.style.opacity = '0'
+      setTimeout(() => overlay.remove(), 420)
+    }, 150)
   }
 
   // ─────────────────────────────────────────────
@@ -411,6 +653,227 @@ export class WorldController {
     overlay.style.transition = 'opacity 0.35s ease'
     overlay.style.opacity = '0'
     setTimeout(() => overlay.remove(), 380)
+  }
+
+  // ─────────────────────────────────────────────
+  // 战斗加载动画（DOM 层）
+  // ─────────────────────────────────────────────
+
+  _showBattleTransitionOverlay(combatCtx) {
+    // 移除旧的（防止重复）
+    this._hideBattleTransitionOverlay()
+
+    const overlay = document.createElement('div')
+    overlay.id = 'battle-transition-overlay'
+
+    const accentColor = this._worldConfig?.palette?.accent || '#7ecfff'
+    const enemyName   = combatCtx?.enemyHint  || '神秘对手'
+    const sceneDesc   = combatCtx?.sceneDesc   || '战场'
+    const difficulty  = combatCtx?.difficulty  || 'normal'
+
+    // 根据难度选颜色基调
+    const diffColors = { easy: '#ff9944', normal: '#ff4444', hard: '#cc0022' }
+    const battleColor = diffColors[difficulty] || '#ff4444'
+
+    // 战斗描述文字（随机一句）
+    const battleHints = [
+      'AI 正在生成战斗场景…',
+      '命运的对决即将开始…',
+      '战意弥漫于空气之中…',
+      '编织战斗故事…',
+      '召唤战场…',
+    ]
+    const hint = battleHints[Math.floor(Math.random() * battleHints.length)]
+
+    overlay.style.cssText = `
+      position: absolute;
+      inset: 0;
+      z-index: 500;
+      background: radial-gradient(ellipse at center, rgba(40,5,5,0.98) 0%, rgba(5,2,2,0.99) 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      pointer-events: all;
+      font-family: serif, sans-serif;
+      overflow: hidden;
+    `
+
+    overlay.innerHTML = `
+      <style>
+        @keyframes battle-slash-1 {
+          0%   { transform: translateX(-120%) rotate(-35deg); opacity: 0; }
+          15%  { opacity: 1; }
+          40%  { transform: translateX(120%) rotate(-35deg); opacity: 0.6; }
+          100% { transform: translateX(120%) rotate(-35deg); opacity: 0; }
+        }
+        @keyframes battle-slash-2 {
+          0%   { transform: translateX(120%) rotate(35deg); opacity: 0; }
+          20%  { opacity: 1; }
+          50%  { transform: translateX(-120%) rotate(35deg); opacity: 0.6; }
+          100% { transform: translateX(-120%) rotate(35deg); opacity: 0; }
+        }
+        @keyframes battle-glow-pulse {
+          0%, 100% { opacity: 0.15; transform: scale(1); }
+          50%       { opacity: 0.35; transform: scale(1.08); }
+        }
+        @keyframes battle-icon-shake {
+          0%,100% { transform: translateX(0) rotate(0deg); }
+          20%     { transform: translateX(-4px) rotate(-8deg); }
+          40%     { transform: translateX(4px) rotate(8deg); }
+          60%     { transform: translateX(-3px) rotate(-5deg); }
+          80%     { transform: translateX(3px) rotate(5deg); }
+        }
+        @keyframes battle-text-in {
+          0%   { opacity: 0; letter-spacing: 0.5em; }
+          100% { opacity: 1; letter-spacing: 0.18em; }
+        }
+        @keyframes battle-vs-pulse {
+          0%, 100% { opacity: 0.6; transform: scale(1); }
+          50%       { opacity: 1;   transform: scale(1.15); }
+        }
+        @keyframes battle-scanline {
+          0%   { transform: translateY(-100%); }
+          100% { transform: translateY(100vh); }
+        }
+      </style>
+
+      <!-- 背景辉光 -->
+      <div style="
+        position: absolute; inset: 0; pointer-events: none;
+        background: radial-gradient(ellipse 60% 40% at 50% 50%, ${battleColor}22, transparent);
+        animation: battle-glow-pulse 1.2s ease-in-out infinite;
+      "></div>
+
+      <!-- 扫描线效果 -->
+      <div style="
+        position: absolute; inset: 0; pointer-events: none; overflow: hidden; opacity: 0.06;
+      ">
+        <div style="
+          position: absolute; width: 100%; height: 3px;
+          background: linear-gradient(transparent, ${battleColor}, transparent);
+          animation: battle-scanline 2.5s linear infinite;
+        "></div>
+      </div>
+
+      <!-- 左斜剑光 -->
+      <div style="
+        position: absolute; inset: 0; pointer-events: none; overflow: hidden;
+      ">
+        <div style="
+          position: absolute; top: 30%; left: 0; width: 100%; height: 2px;
+          background: linear-gradient(90deg, transparent, ${battleColor}cc, #fff8, ${battleColor}cc, transparent);
+          animation: battle-slash-1 2.4s ease-in-out infinite;
+          box-shadow: 0 0 12px 2px ${battleColor}88;
+        "></div>
+        <div style="
+          position: absolute; top: 65%; left: 0; width: 100%; height: 1.5px;
+          background: linear-gradient(90deg, transparent, ${battleColor}99, #fff6, ${battleColor}99, transparent);
+          animation: battle-slash-2 2.8s ease-in-out infinite 0.6s;
+          box-shadow: 0 0 8px 1px ${battleColor}66;
+        "></div>
+      </div>
+
+      <!-- 中心内容 -->
+      <div style="text-align: center; position: relative; z-index: 2;">
+        <!-- 战斗图标 -->
+        <div style="
+          font-size: 54px; line-height: 1; margin-bottom: 16px;
+          animation: battle-icon-shake 1.8s ease-in-out infinite;
+          filter: drop-shadow(0 0 16px ${battleColor});
+        ">⚔️</div>
+
+        <!-- 敌人名称 -->
+        <div style="
+          font-size: 26px;
+          color: ${battleColor};
+          letter-spacing: 0.18em;
+          text-shadow: 0 0 24px ${battleColor}, 0 0 48px ${battleColor}66;
+          animation: battle-text-in 0.5s ease-out forwards;
+          font-weight: bold;
+        ">${enemyName}</div>
+
+        <!-- VS 标志 -->
+        <div style="
+          font-size: 13px; color: rgba(255,255,255,0.5);
+          letter-spacing: 0.3em; margin: 8px 0 4px 0;
+          animation: battle-vs-pulse 1s ease-in-out infinite;
+        ">— VS —</div>
+
+        <!-- 场景 -->
+        <div style="
+          font-size: 13px; color: rgba(220,180,160,0.6);
+          letter-spacing: 0.08em;
+        ">${sceneDesc}</div>
+      </div>
+
+      <!-- 进度条 -->
+      <div style="
+        width: 200px; height: 3px;
+        background: rgba(255,80,80,0.12);
+        border-radius: 2px; overflow: hidden;
+        position: relative; z-index: 2;
+      ">
+        <div id="battle-loading-bar" style="
+          height: 100%; width: 0%;
+          background: linear-gradient(90deg, ${battleColor}66, ${battleColor}, #ff8888, ${battleColor});
+          border-radius: 2px;
+          transition: width 0.1s linear;
+          box-shadow: 0 0 10px ${battleColor};
+        "></div>
+      </div>
+
+      <!-- 提示文字 -->
+      <div style="
+        font-size: 12px; color: rgba(220,150,150,0.45);
+        letter-spacing: 0.06em; position: relative; z-index: 2;
+      ">${hint}</div>
+    `
+
+    // 挂载
+    const mountEl = document.getElementById('world-canvas-mount')
+    if (mountEl) {
+      mountEl.appendChild(overlay)
+    } else {
+      document.getElementById('world-screen')?.appendChild(overlay)
+    }
+
+    // 淡入
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { overlay.style.opacity = '1' })
+    })
+
+    // 进度条（战斗生成通常需要时间，慢一些）
+    let progress = 0
+    this._battleBarTimer = setInterval(() => {
+      progress = Math.min(progress + Math.random() * 5 + 1.5, 85)
+      const bar = document.getElementById('battle-loading-bar')
+      if (bar) bar.style.width = progress + '%'
+    }, 150)
+  }
+
+  _hideBattleTransitionOverlay() {
+    if (this._battleBarTimer) {
+      clearInterval(this._battleBarTimer)
+      this._battleBarTimer = null
+    }
+
+    const overlay = document.getElementById('battle-transition-overlay')
+    if (!overlay) return
+
+    // 进度条冲到 100%
+    const bar = document.getElementById('battle-loading-bar')
+    if (bar) bar.style.width = '100%'
+
+    // 略微延迟后淡出（让玩家看见 100%）
+    setTimeout(() => {
+      overlay.style.transition = 'opacity 0.3s ease'
+      overlay.style.opacity = '0'
+      setTimeout(() => overlay.remove(), 330)
+    }, 120)
   }
 
   async _handleZoneChangeError(error, failedZoneId) {
@@ -636,7 +1099,7 @@ export class WorldController {
     const { type } = eventData
 
     if (type === 'npc_dialog') {
-      // NPC 对话：请求 LLM 生成回应
+      // NPC 对话：请求 LLM 生成回应（含记忆 + 任务上下文）
       await this._handleNpcDialog(eventData, callback)
 
     } else if (type === 'npc_choice') {
@@ -646,11 +1109,31 @@ export class WorldController {
     } else if (type === 'event_choice') {
       // 玩家选择了随机事件选项
       await this._handleEventChoice(eventData)
+
+    } else if (type === 'quest_accept') {
+      // 接受任务
+      this._acceptQuest(eventData.quest, eventData.npc)
+
+    } else if (type === 'quest_complete') {
+      // 完成任务
+      this._completeQuest(eventData.questId, eventData.npc)
+
+    } else if (type === 'npc_memory_save') {
+      // 保存 NPC 记忆（对话结束时调用）
+      this._saveNpcMemory(eventData.npcId, eventData.memory)
     }
   }
 
   async _handleNpcDialog(eventData, callback) {
     const { npc, dialogHistory } = eventData
+
+    // 取出该 NPC 的跨区域记忆
+    const npcMemories = this._worldState.npcMemories[npc.id] || []
+
+    // 取出与该 NPC 相关的任务
+    const activeQuests = (this._playerState.activeQuests || []).filter(
+      q => q.npcId === npc.id || (q.relatedNpcs || []).includes(npc.id)
+    )
 
     try {
       const headers = { 'Content-Type': 'application/json' }
@@ -665,6 +1148,8 @@ export class WorldController {
           npc,
           playerState:   this._playerState,
           dialogHistory: dialogHistory || [],
+          npcMemories,
+          activeQuests,
           apiKey:        this._apiKey,
         })
       })
@@ -703,11 +1188,17 @@ export class WorldController {
               callback && callback({ _streamDelta: true, text: msg.text, fullText: streamDeltaText })
 
             } else if (msg.type === 'done') {
-              // 流结束：推送完整结构化结果（含 choices、relationChange 等）
+              // 流结束：推送完整结构化结果（含 choices、relationChange、questProgress 等）
               const result = msg.result
               if (result.relationChange) {
                 const key = npc.id
                 this._worldState.npcRelations[key] = (this._worldState.npcRelations[key] || 0) + result.relationChange
+                // 同步到 NPC 对象
+                npc.relation = (npc.relation || 0) + result.relationChange
+              }
+              // 处理任务进展（对话推进了任务）
+              if (result.questProgress?.advance && result.questProgress?.questId) {
+                this._advanceQuest(result.questProgress.questId, result.questProgress.note)
               }
               callback && callback({ _streamDone: true, result })
 
@@ -736,7 +1227,19 @@ export class WorldController {
   async _handleNpcChoice(eventData) {
     const { npc, choice } = eventData
 
-    if (choice.type === 'bye') return
+    if (choice.type === 'bye') {
+      // 对话结束：将本次对话摘要存入 NPC 记忆
+      if (eventData.dialogHistory && eventData.dialogHistory.length > 0) {
+        this._recordNpcMemoryFromDialog(npc, eventData.dialogHistory)
+      }
+      return
+    }
+
+    if (choice.type === 'quest') {
+      // 触发任务生成
+      await this._generateAndOfferQuest(npc)
+      return
+    }
 
     if (choice.type === 'challenge') {
       // 触发战斗
@@ -883,12 +1386,15 @@ export class WorldController {
   async _handleBattle(combatCtx) {
     if (!this._phaserGame) return
 
-    // 暂停当前世界场景
+    // ── 1. 销毁当前场景 ────────────────────────────
     this._phaserGame.destroy(true)
     this._phaserGame = null
 
+    // ── 2. 显示战斗加载动画（覆盖在空白上） ─────────
+    this._showBattleTransitionOverlay(combatCtx)
+
     try {
-      // 通过现有 GameLauncher 启动战斗（支持 LLM 生成场景）
+      // ── 3. 请求 LLM 生成战斗场景（动画此时正在播放）──
       let sceneCode = ''
       if (this._apiKey) {
         try {
@@ -913,39 +1419,282 @@ export class WorldController {
         }
       }
 
+      // ── 4. 生成完毕，隐藏战斗动画，启动战斗 ─────────
+      this._hideBattleTransitionOverlay()
+
+      // 短暂等待动画淡出，再切入 GameLauncher
+      await new Promise(r => setTimeout(r, 350))
+
       const result = await GameLauncher.launchDynamic({ sceneCode, ctx: combatCtx })
 
-      // 根据战斗结果更新玩家状态
-      this._applyBattleResult(result, combatCtx)
+      // ── 5. 应用战斗结果，并等待玩家确认结算界面 ──────
+      const summary = this._applyBattleResult(result, combatCtx)
+      await this._showBattleResultScreen(summary, combatCtx)
 
     } catch (e) {
       console.error('[WorldController] 战斗失败:', e)
+      this._hideBattleTransitionOverlay()
     }
 
-    // 重新进入世界
+    // ── 6. 重新进入世界 ───────────────────────────────
     await this._relaunchWorld()
   }
 
+  /**
+   * 应用战斗结果到玩家状态，返回结算数据 summary
+   */
   _applyBattleResult(result, combatCtx) {
     const { outcome, data } = result || {}
-
-    // 简单的随机工具函数（不依赖全局 Phaser）
     const randBetween = (min, max) => Math.floor(Math.random() * (max - min + 1)) + min
 
+    const summary = {
+      outcome,
+      enemyName: combatCtx.enemyHint || '神秘对手',
+      expGained:  0,
+      goldGained: 0,
+      hpBefore:   this._playerState.hp,
+      hpAfter:    this._playerState.hp,
+      levelUp:    false,
+      levelBefore: this._playerState.level || 1,
+    }
+
     if (outcome === 'win') {
-      this._addEventLog(`⚔ 战胜了 ${combatCtx.enemyHint}！`)
-      this._addExp(randBetween(20, 60))
-      this._playerState.gold = (this._playerState.gold || 0) + randBetween(10, 30)
+      summary.expGained  = randBetween(20, 60)
+      summary.goldGained = randBetween(10, 30)
+
+      const levelBefore = this._playerState.level || 1
+      this._addExp(summary.expGained)
+      this._playerState.gold = (this._playerState.gold || 0) + summary.goldGained
+      summary.levelUp = (this._playerState.level || 1) > levelBefore
+      summary.hpAfter = this._playerState.hp
+
+      this._addEventLog(`⚔ 战胜了 ${summary.enemyName}！+${summary.expGained}经验 +${summary.goldGained}金`)
     } else if (outcome === 'lose') {
-      this._addEventLog(`💀 被 ${combatCtx.enemyHint} 击败…`)
       this._playerState.hp = Math.max(1, Math.floor(this._playerState.maxHp * 0.3))
+      summary.hpAfter = this._playerState.hp
+      this._addEventLog(`💀 被 ${summary.enemyName} 击败…HP 降至 ${summary.hpAfter}`)
     }
 
     if (data?.playerHp) {
       this._playerState.hp = Math.max(1, data.playerHp)
+      summary.hpAfter = this._playerState.hp
     }
 
     this._triggerSave()
+    return summary
+  }
+
+  /**
+   * 显示战斗结算界面，返回 Promise（玩家点击后 resolve）
+   */
+  _showBattleResultScreen(summary, combatCtx) {
+    return new Promise((resolve) => {
+      const overlay = document.createElement('div')
+      overlay.id = 'battle-result-overlay'
+
+      const isWin      = summary.outcome === 'win'
+      const accentColor = this._worldConfig?.palette?.accent || '#7ecfff'
+      const themeColor  = isWin ? '#d4af37' : '#cc3333'
+      const bgColor     = isWin ? 'rgba(18,14,2,0.97)' : 'rgba(12,2,2,0.97)'
+      const borderColor = isWin ? '#d4af37' : '#882222'
+
+      // HP 差值
+      const hpDelta   = summary.hpAfter - summary.hpBefore
+      const hpDeltaStr = hpDelta >= 0
+        ? `<span style="color:#66dd66">+${hpDelta}</span>`
+        : `<span style="color:#ff5555">${hpDelta}</span>`
+
+      // 奖励行
+      const rewardsHtml = isWin ? `
+        <div class="brs-reward-row">
+          <span class="brs-label">经验</span>
+          <span class="brs-value" style="color:#88ffaa">+${summary.expGained}</span>
+        </div>
+        <div class="brs-reward-row">
+          <span class="brs-label">金币</span>
+          <span class="brs-value" style="color:#ffcc66">+${summary.goldGained} 💰</span>
+        </div>
+        ${summary.levelUp ? `
+        <div class="brs-reward-row" style="margin-top:4px">
+          <span class="brs-label">等级</span>
+          <span class="brs-value" style="color:#ffee88;font-size:15px">▲ 升至 Lv.${this._playerState.level}！</span>
+        </div>` : ''}
+      ` : `
+        <div class="brs-reward-row">
+          <span class="brs-label">HP</span>
+          <span class="brs-value">${summary.hpBefore} → <span style="color:#ff5555">${summary.hpAfter}</span></span>
+        </div>
+        <div class="brs-reward-row">
+          <span class="brs-label">状态</span>
+          <span class="brs-value" style="color:#ff8888">带伤撤退</span>
+        </div>
+      `
+
+      // 进行中任务列表（与该战斗相关）
+      const relatedQuests = (this._playerState.activeQuests || []).filter(q =>
+        (q.relatedNpcs || []).some(nId => combatCtx.enemyHint?.includes(nId)) ||
+        q.type === 'combat' || q.type === 'find'
+      ).slice(0, 2)
+      const questHtml = relatedQuests.length > 0 ? `
+        <div style="margin-top:14px;padding-top:12px;border-top:1px solid ${borderColor}44;">
+          <div style="font-size:11px;color:rgba(200,220,255,0.45);margin-bottom:6px;letter-spacing:0.06em;">进行中任务</div>
+          ${relatedQuests.map(q => `
+            <div style="font-size:12px;color:#aac4e8;margin-bottom:3px;">◈ ${q.title}</div>
+          `).join('')}
+        </div>
+      ` : ''
+
+      overlay.style.cssText = `
+        position: absolute; inset: 0; z-index: 600;
+        display: flex; align-items: center; justify-content: center;
+        background: ${bgColor};
+        opacity: 0; transition: opacity 0.3s ease;
+        font-family: serif, sans-serif;
+      `
+
+      overlay.innerHTML = `
+        <style>
+          #battle-result-overlay .brs-card {
+            position: relative;
+            width: min(420px, 88vw);
+            background: linear-gradient(160deg, rgba(30,20,5,0.98), rgba(10,8,2,0.99));
+            border: 1.5px solid ${borderColor};
+            border-radius: 12px;
+            padding: 28px 32px 24px;
+            text-align: center;
+            box-shadow: 0 0 40px ${themeColor}22, inset 0 0 30px rgba(0,0,0,0.6);
+            animation: brs-card-in 0.4s cubic-bezier(0.22,1,0.36,1) both;
+          }
+          @keyframes brs-card-in {
+            from { transform: scale(0.88) translateY(20px); opacity: 0; }
+            to   { transform: scale(1) translateY(0); opacity: 1; }
+          }
+          #battle-result-overlay .brs-top-stripe {
+            position: absolute; top: 0; left: 2px; right: 2px; height: 4px;
+            background: linear-gradient(90deg, transparent, ${themeColor}, transparent);
+            border-radius: 10px 10px 0 0;
+          }
+          #battle-result-overlay .brs-icon {
+            font-size: 52px; line-height: 1; margin-bottom: 10px;
+            filter: drop-shadow(0 0 18px ${themeColor});
+          }
+          #battle-result-overlay .brs-title {
+            font-size: 24px; font-weight: bold; letter-spacing: 0.12em;
+            color: ${themeColor};
+            text-shadow: 0 0 20px ${themeColor}88;
+            margin-bottom: 4px;
+          }
+          #battle-result-overlay .brs-subtitle {
+            font-size: 13px; color: rgba(200,210,230,0.55);
+            letter-spacing: 0.06em; margin-bottom: 18px;
+          }
+          #battle-result-overlay .brs-divider {
+            height: 1px; background: ${borderColor}44; margin: 14px 0;
+          }
+          #battle-result-overlay .brs-reward-row {
+            display: flex; justify-content: space-between;
+            align-items: center; margin: 7px 0;
+          }
+          #battle-result-overlay .brs-label {
+            font-size: 12px; color: rgba(180,200,230,0.5);
+            font-family: sans-serif; letter-spacing: 0.04em;
+          }
+          #battle-result-overlay .brs-value {
+            font-size: 14px; color: #dde8ff;
+            font-family: monospace;
+          }
+          #battle-result-overlay .brs-hp-bar-wrap {
+            background: rgba(255,255,255,0.07); border-radius: 4px;
+            overflow: hidden; height: 8px; margin: 10px 0 4px;
+          }
+          #battle-result-overlay .brs-hp-bar {
+            height: 100%; border-radius: 4px;
+            transition: width 0.8s ease 0.3s;
+            background: ${isWin
+              ? 'linear-gradient(90deg,#33aa55,#66dd88)'
+              : 'linear-gradient(90deg,#aa2222,#cc4444)'};
+          }
+          #battle-result-overlay .brs-continue-btn {
+            margin-top: 22px;
+            width: 100%; padding: 12px 0;
+            background: ${isWin
+              ? 'linear-gradient(135deg,rgba(80,55,5,0.9),rgba(40,28,2,0.95))'
+              : 'linear-gradient(135deg,rgba(60,8,8,0.9),rgba(30,4,4,0.95))'};
+            border: 1px solid ${borderColor}88;
+            border-radius: 7px;
+            color: ${themeColor};
+            font-size: 15px; font-family: serif;
+            cursor: pointer; letter-spacing: 0.1em;
+            transition: background 0.15s, box-shadow 0.15s;
+          }
+          #battle-result-overlay .brs-continue-btn:hover {
+            background: ${isWin
+              ? 'rgba(90,65,8,0.95)'
+              : 'rgba(80,12,12,0.95)'};
+            box-shadow: 0 0 12px ${themeColor}44;
+          }
+        </style>
+
+        <div class="brs-card">
+          <div class="brs-top-stripe"></div>
+          <div class="brs-icon">${isWin ? '🏆' : '💀'}</div>
+          <div class="brs-title">${isWin ? '战斗胜利' : '战斗失败'}</div>
+          <div class="brs-subtitle">${isWin ? '击败了' : '被击倒于'}「${summary.enemyName}」</div>
+
+          <div class="brs-divider"></div>
+
+          ${isWin ? `
+          <div class="brs-reward-row">
+            <span class="brs-label">HP</span>
+            <span class="brs-value">${summary.hpBefore} → ${summary.hpAfter} (${hpDeltaStr})</span>
+          </div>` : ''}
+          ${rewardsHtml}
+
+          <!-- HP 条 -->
+          <div class="brs-hp-bar-wrap">
+            <div class="brs-hp-bar" id="brs-hp-bar-inner" style="width:0%"></div>
+          </div>
+          <div style="font-size:10px;color:rgba(180,200,255,0.4);font-family:monospace;text-align:right;">
+            ${summary.hpAfter} / ${this._playerState.maxHp} HP
+          </div>
+
+          ${questHtml}
+
+          <button class="brs-continue-btn" id="brs-continue-btn">
+            ${isWin ? '✦ 继续探索' : '↩ 返回世界'}
+          </button>
+        </div>
+      `
+
+      // 挂载
+      const mountEl = document.getElementById('world-canvas-mount')
+        || document.getElementById('world-screen')
+        || document.body
+      mountEl.appendChild(overlay)
+
+      // 淡入
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          overlay.style.opacity = '1'
+          // 延迟推动 HP 条动画
+          setTimeout(() => {
+            const bar = document.getElementById('brs-hp-bar-inner')
+            if (bar) {
+              bar.style.width = `${Math.round((summary.hpAfter / this._playerState.maxHp) * 100)}%`
+            }
+          }, 200)
+        })
+      })
+
+      // 按钮点击
+      document.getElementById('brs-continue-btn').addEventListener('click', () => {
+        overlay.style.opacity = '0'
+        setTimeout(() => {
+          overlay.remove()
+          resolve()
+        }, 280)
+      })
+    })
   }
 
   async _relaunchWorld() {
@@ -1030,6 +1779,203 @@ export class WorldController {
     const ts = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
     this._eventLog.push(`[${ts}] ${msg}`)
     if (this._eventLog.length > 100) this._eventLog.shift()
+  }
+
+  // ─────────────────────────────────────────────
+  // 任务系统
+  // ─────────────────────────────────────────────
+
+  /**
+   * 通过 AI 生成任务并呈现给玩家
+   */
+  async _generateAndOfferQuest(npc) {
+    this._onStatus('📜 生成任务中…')
+    try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (this._token) headers['Authorization'] = `Bearer ${this._token}`
+
+      const zoneMeta = this._getZoneMeta(this._currentZoneId)
+      // 附上 dangerLevel
+      const zoneWithDanger = {
+        ...zoneMeta,
+        dangerLevel: this._zoneCaches[this._currentZoneId]?.dangerLevel || 1
+      }
+
+      const res = await fetch(`${API_BASE}/api/world/gen-quest`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          worldConfig:  this._worldConfig,
+          npc,
+          playerState:  this._playerState,
+          worldState:   this._worldState,
+          zone:         zoneWithDanger,
+          eventLog:     this._eventLog.slice(-5),
+          apiKey:       this._apiKey,
+        })
+      })
+
+      this._onStatus('')
+
+      if (!res.ok) throw new Error('任务生成失败')
+      const quest = await res.json()
+
+      // 通知场景显示任务接取 UI
+      if (this._scene?.showQuestOffer) {
+        this._scene.showQuestOffer(quest, npc, (accepted) => {
+          if (accepted) {
+            this._acceptQuest(quest, npc)
+          } else {
+            this._addEventLog(`拒绝了 ${npc.name} 的请求：${quest.title}`)
+          }
+        })
+      }
+    } catch (e) {
+      this._onStatus('')
+      console.warn('[WorldController] 任务生成失败:', e.message)
+    }
+  }
+
+  /**
+   * 接受任务
+   */
+  _acceptQuest(quest, npc) {
+    // 防止重复接取
+    const already = (this._playerState.activeQuests || []).find(q => q.id === quest.id)
+    if (already) return
+
+    const newQuest = {
+      ...quest,
+      status:       'active',
+      currentStage: 0,
+      acceptedAt:   Date.now(),
+      giverZone:    this._currentZoneId,
+    }
+    if (!this._playerState.activeQuests) this._playerState.activeQuests = []
+    this._playerState.activeQuests.push(newQuest)
+
+    this._addEventLog(`接受了任务「${quest.title}」`)
+    this._triggerSave()
+
+    // 通知场景显示接受动画
+    if (this._scene?.showQuestAccepted) {
+      this._scene.showQuestAccepted(newQuest)
+    }
+  }
+
+  /**
+   * 推进任务阶段
+   */
+  _advanceQuest(questId, note) {
+    const quest = (this._playerState.activeQuests || []).find(q => q.id === questId)
+    if (!quest || quest.status !== 'active') return
+
+    const totalStages = (quest.stages || []).length
+    quest.currentStage = Math.min((quest.currentStage || 0) + 1, Math.max(totalStages - 1, 0))
+
+    if (note) this._addEventLog(`任务「${quest.title}」进展：${note}`)
+
+    // 如果推进到最后一阶段，检查是否自动完成
+    if (totalStages > 0 && quest.currentStage >= totalStages - 1) {
+      // 暂不自动完成，等玩家确认
+    }
+
+    this._triggerSave()
+    if (this._scene?.updateQuestHud) this._scene.updateQuestHud(this._playerState.activeQuests)
+  }
+
+  /**
+   * 完成任务
+   */
+  _completeQuest(questId, npc) {
+    const idx = (this._playerState.activeQuests || []).findIndex(q => q.id === questId)
+    if (idx === -1) return
+
+    const quest = this._playerState.activeQuests[idx]
+    quest.status = 'completed'
+    quest.completedAt = Date.now()
+
+    // 从 activeQuests 移除
+    this._playerState.activeQuests.splice(idx, 1)
+
+    // 加入 completedQuests（只保留 id + title）
+    if (!this._playerState.completedQuests) this._playerState.completedQuests = []
+    this._playerState.completedQuests.push({ id: quest.id, title: quest.title, completedAt: quest.completedAt })
+
+    // 发放奖励
+    if (quest.reward) {
+      const r = quest.reward
+      if (r.gold)   this._playerState.gold = (this._playerState.gold || 0) + r.gold
+      if (r.exp)    this._addExp(r.exp)
+      if (r.item)   this._playerState.items.push(r.item)
+      if (r.relationChange && npc) {
+        const key = npc.id
+        this._worldState.npcRelations[key] = (this._worldState.npcRelations[key] || 0) + r.relationChange
+      }
+      if (r.specialNote) this._addEventLog(`任务完成奖励：${r.specialNote}`)
+    }
+
+    this._addEventLog(`完成了任务「${quest.title}」！`)
+    this._triggerSave()
+
+    // 通知场景显示完成动画
+    if (this._scene?.showQuestCompleted) {
+      this._scene.showQuestCompleted(quest)
+    }
+    if (this._scene?.updateQuestHud) {
+      this._scene.updateQuestHud(this._playerState.activeQuests)
+    }
+  }
+
+  // ─────────────────────────────────────────────
+  // NPC 记忆系统
+  // ─────────────────────────────────────────────
+
+  /**
+   * 从本次对话中提炼关键记忆并存储
+   * 每个 NPC 最多保留 8 条记忆（FIFO）
+   */
+  _recordNpcMemoryFromDialog(npc, dialogHistory) {
+    if (!dialogHistory || dialogHistory.length < 2) return
+
+    // 提炼记忆：取玩家说的最后几句话 + 重要事件
+    const playerLines = dialogHistory
+      .filter(d => d.speaker === '玩家' || d.speaker === this._playerState.name)
+      .slice(-3)
+      .map(d => d.text)
+
+    if (playerLines.length === 0) return
+
+    // 生成一条记忆摘要
+    const zoneName = this._getZoneMeta(this._currentZoneId)?.name || '未知区域'
+    const ts = new Date().toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+    const memory = `[${ts}·${zoneName}] 玩家说：「${playerLines[playerLines.length - 1]}」`
+
+    this._saveNpcMemory(npc.id, memory)
+  }
+
+  /**
+   * 保存单条 NPC 记忆
+   */
+  _saveNpcMemory(npcId, memory) {
+    if (!npcId || !memory) return
+    if (!this._worldState.npcMemories) this._worldState.npcMemories = {}
+
+    const memories = this._worldState.npcMemories[npcId] || []
+    memories.push(memory)
+
+    // 最多保留 8 条记忆
+    if (memories.length > 8) memories.shift()
+    this._worldState.npcMemories[npcId] = memories
+
+    this._triggerSave()
+  }
+
+  /**
+   * 获取 NPC 的记忆列表
+   */
+  getNpcMemories(npcId) {
+    return this._worldState.npcMemories?.[npcId] || []
   }
 
   // ─────────────────────────────────────────────
