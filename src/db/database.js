@@ -152,6 +152,27 @@ function initSchema(db) {
       created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
       UNIQUE(game_id, zone_id)
     );
+
+    -- AI 生成的世界叙事大纲（主线剧情骨架）
+    CREATE TABLE IF NOT EXISTS world_narrative (
+      id              INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id         INTEGER NOT NULL REFERENCES world_games(id) ON DELETE CASCADE UNIQUE,
+      narrative_json  TEXT    NOT NULL,               -- JSON: 完整叙事大纲
+      current_act_id  TEXT    NOT NULL DEFAULT '',    -- 当前激活的幕次 id
+      completed_mqs   TEXT    NOT NULL DEFAULT '[]',  -- JSON array: 已完成的主线任务 id 列表
+      created_at      INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      updated_at      INTEGER NOT NULL DEFAULT (strftime('%s','now'))
+    );
+
+    -- 战斗 DSL 缓存（预生成后存储，战斗时秒级命中）
+    CREATE TABLE IF NOT EXISTS world_battle_cache (
+      id           INTEGER PRIMARY KEY AUTOINCREMENT,
+      game_id      INTEGER NOT NULL REFERENCES world_games(id) ON DELETE CASCADE,
+      cache_key    TEXT    NOT NULL,          -- 区域+主题+敌人类型 的哈希 key
+      dsl_json     TEXT    NOT NULL,          -- LLM 生成的 BattleDSL JSON
+      created_at   INTEGER NOT NULL DEFAULT (strftime('%s','now')),
+      UNIQUE(game_id, cache_key)
+    );
   `)
 
   // 热迁移：为旧数据库添加新字段（已有时忽略）
@@ -475,3 +496,110 @@ export const worldGameDb = {
     ).all(gameId)
   }
 }
+
+// ─────────────────────────────────────────────
+// 叙事大纲 CRUD
+// ─────────────────────────────────────────────
+
+export const narrativeDb = {
+  /** 读取游戏的叙事大纲 */
+  get(gameId) {
+    const row = getDb().prepare(
+      'SELECT * FROM world_narrative WHERE game_id = ?'
+    ).get(gameId)
+    if (!row) return null
+    return {
+      narrativeArc:  JSON.parse(row.narrative_json),
+      currentActId:  row.current_act_id,
+      completedMQs:  JSON.parse(row.completed_mqs),
+      createdAt:     row.created_at,
+      updatedAt:     row.updated_at,
+    }
+  },
+
+  /** 创建或覆盖叙事大纲 */
+  upsert({ gameId, narrativeArc, currentActId, completedMQs }) {
+    const arcStr  = typeof narrativeArc === 'string' ? narrativeArc : JSON.stringify(narrativeArc)
+    const mqsStr  = typeof completedMQs === 'string' ? completedMQs : JSON.stringify(completedMQs || [])
+    getDb().prepare(`
+      INSERT INTO world_narrative (game_id, narrative_json, current_act_id, completed_mqs)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(game_id) DO UPDATE SET
+        narrative_json = excluded.narrative_json,
+        current_act_id = excluded.current_act_id,
+        completed_mqs  = excluded.completed_mqs,
+        updated_at     = strftime('%s','now')
+    `).run(gameId, arcStr, currentActId || '', mqsStr)
+  },
+
+  /** 仅推进当前幕次和已完成主线任务（不修改大纲本体） */
+  advance({ gameId, currentActId, completedMQs }) {
+    const mqsStr = typeof completedMQs === 'string' ? completedMQs : JSON.stringify(completedMQs || [])
+    getDb().prepare(`
+      UPDATE world_narrative
+      SET current_act_id = ?,
+          completed_mqs  = ?,
+          updated_at     = strftime('%s','now')
+      WHERE game_id = ?
+    `).run(currentActId || '', mqsStr, gameId)
+  }
+}
+
+// ─────────────────────────────────────────────
+// 战斗 DSL 缓存 CRUD
+// ─────────────────────────────────────────────
+
+export const battleCacheDb = {
+  /** 读取缓存 */
+  get(gameId, cacheKey) {
+    const row = getDb().prepare(
+      'SELECT dsl_json FROM world_battle_cache WHERE game_id = ? AND cache_key = ?'
+    ).get(gameId, cacheKey)
+    return row ? JSON.parse(row.dsl_json) : null
+  },
+
+  /** 写入缓存 */
+  upsert(gameId, cacheKey, dsl) {
+    const dslStr = typeof dsl === 'string' ? dsl : JSON.stringify(dsl)
+    getDb().prepare(`
+      INSERT INTO world_battle_cache (game_id, cache_key, dsl_json)
+      VALUES (?, ?, ?)
+      ON CONFLICT(game_id, cache_key) DO UPDATE SET
+        dsl_json   = excluded.dsl_json,
+        created_at = strftime('%s','now')
+    `).run(gameId, cacheKey, dslStr)
+  },
+
+  /** 批量写入（预生成时使用） */
+  upsertBatch(gameId, items) {
+    const stmt = getDb().prepare(`
+      INSERT INTO world_battle_cache (game_id, cache_key, dsl_json)
+      VALUES (?, ?, ?)
+      ON CONFLICT(game_id, cache_key) DO UPDATE SET
+        dsl_json   = excluded.dsl_json,
+        created_at = strftime('%s','now')
+    `)
+    const insertMany = getDb().transaction((list) => {
+      for (const { cacheKey, dsl } of list) {
+        stmt.run(gameId, cacheKey, typeof dsl === 'string' ? dsl : JSON.stringify(dsl))
+      }
+    })
+    insertMany(items)
+  },
+
+  /** 列出某游戏的所有缓存 */
+  listByGame(gameId) {
+    return getDb().prepare(
+      'SELECT cache_key, dsl_json FROM world_battle_cache WHERE game_id = ?'
+    ).all(gameId)
+  },
+
+  /** 随机取一个缓存（当无精确匹配时使用） */
+  getRandom(gameId) {
+    const row = getDb().prepare(
+      'SELECT dsl_json FROM world_battle_cache WHERE game_id = ? ORDER BY RANDOM() LIMIT 1'
+    ).get(gameId)
+    return row ? JSON.parse(row.dsl_json) : null
+  }
+}
+

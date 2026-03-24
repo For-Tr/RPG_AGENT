@@ -33,7 +33,7 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import bcrypt from 'bcryptjs'
 import { signToken, requireAuth, extractUser } from './auth/middleware.js'
-import { userDb, storyDb, chapterDb, saveDb, gameSceneDb, worldGameDb } from './db/database.js'
+import { userDb, storyDb, chapterDb, saveDb, gameSceneDb, worldGameDb, narrativeDb, battleCacheDb } from './db/database.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT        = join(__dirname, '..')
@@ -585,17 +585,40 @@ app.post(`${BASE}/api/generate-chapter`, async (req, res) => {
 
 // ── /mvp/api/game/gen-scene  GameScene Agent（prod）────────
 // 接收战斗上下文，调用 LLM 生成 Phaser Scene 代码字符串
-// 优先读数据库缓存（story_id + cache_key），命中直接返回，不调 LLM
-// 生成成功后自动持久化到 game_scene_cache 表
+// v2: 优先走 DSL 路径（缓存 → 模板 → LLM），大幅降低 token 消耗
 
 app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
   try {
-    const { ctx, apiKey, slug, cacheKey } = req.body
+    const { ctx, apiKey, slug, cacheKey, useDSL } = req.body
     if (!ctx) return res.status(400).json({ error: '缺少 ctx 字段' })
 
-    // ── 优先查数据库缓存（游客 / VIP 重进时均可命中）────────────────
+    // ── 新路径：DSL 模式（默认启用）────────────────────────────────
+    if (useDSL !== false) {
+      const { generateGameScene, getBattleTemplate, dslToScene } = await import('./ai/gameSceneAgent.js')
+
+      // 1. 优先使用快速模板（零延迟）
+      if (ctx.useTemplate !== false) {
+        const template = getBattleTemplate(ctx.worldTheme)
+        const sceneCode = dslToScene(template, ctx)
+        return res.json({ sceneCode, fromTemplate: true })
+      }
+
+      // 2. 调用 LLM 生成 DSL → Scene Code
+      if (!apiKey) {
+        // 无 apiKey 也用模板
+        const template = getBattleTemplate(ctx.worldTheme)
+        const sceneCode = dslToScene(template, ctx)
+        return res.json({ sceneCode, fromTemplate: true })
+      }
+
+      const sceneCode = await generateGameScene(ctx, apiKey)
+      res.json({ sceneCode, fromDSL: true })
+      return
+    }
+
+    // ── 旧路径：代码生成模式（useDSL=false 时走这里，保持兼容）────────
+    // 优先查数据库缓存
     if (slug && cacheKey) {
-      // 先按 slug 查故事（不限 user，因为公开故事游客也要能命中缓存）
       const dbStory = storyDb.findBySlug(slug)
       if (dbStory) {
         const cached = gameSceneDb.find(dbStory.id, cacheKey)
@@ -606,13 +629,12 @@ app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
       }
     }
 
-    // ── 无缓存，调 LLM 生成 ──────────────────────────────────────────
     if (!apiKey) return res.status(400).json({ error: '缺少 apiKey 字段（无缓存时必需）' })
 
-    const { generateGameScene } = await import('./ai/gameSceneAgent.js')
-    const sceneCode = await generateGameScene(ctx, apiKey)
+    const useTemplate = ctx.useTemplate !== false
+    const { generateGameSceneFast } = await import('./ai/gameSceneAgent.js')
+    const sceneCode = await generateGameSceneFast(ctx, apiKey, useTemplate)
 
-    // ── 生成成功后写入缓存 ───────────────────────────────────────────
     if (sceneCode && slug && cacheKey) {
       try {
         const dbStory = storyDb.findBySlug(slug)
@@ -621,7 +643,6 @@ app.post(`${BASE}/api/game/gen-scene`, async (req, res) => {
           console.info(`[gen-scene] 已持久化场景缓存: ${slug}/${cacheKey}`)
         }
       } catch (cacheErr) {
-        // 持久化失败不影响正常流程
         console.warn('[gen-scene] 场景缓存写入失败:', cacheErr.message)
       }
     }
@@ -724,7 +745,15 @@ app.get(`${BASE}/api/world/load/:slug`, (req, res) => {
       try { zoneCaches[row.zone_id] = JSON.parse(row.zone_data) } catch {}
     }
 
-    res.json({ slug: game.slug, gameId: game.id, title: game.title, genre: game.genre, worldConfig, save, zoneCaches })
+    // 一并返回叙事大纲（如果已生成）
+    const narrativeData = narrativeDb.get(game.id)
+    const narrative = narrativeData ? {
+      narrativeArc:  narrativeData.narrativeArc,
+      currentActId:  narrativeData.currentActId,
+      completedMQs:  narrativeData.completedMQs,
+    } : null
+
+    res.json({ slug: game.slug, gameId: game.id, title: game.title, genre: game.genre, worldConfig, save, zoneCaches, narrative })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }
@@ -733,7 +762,7 @@ app.get(`${BASE}/api/world/load/:slug`, (req, res) => {
 // POST /mvp/api/world/zone  加载或 LLM 生成区域内容
 app.post(`${BASE}/api/world/zone`, async (req, res) => {
   try {
-    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, apiKey } = req.body
+    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, narrativeContext, apiKey } = req.body
     if (!zoneId || !worldConfig) return res.status(400).json({ error: '缺少 zoneId 或 worldConfig' })
 
     if (gameId) {
@@ -750,7 +779,7 @@ app.post(`${BASE}/api/world/zone`, async (req, res) => {
     const zoneData = await generateZone({
       worldConfig,
       zone: zone || { id: zoneId, name: zoneId, type: 'field', brief: '', exits: [] },
-      playerState: playerState || {}, eventLog: eventLog || [], apiKey
+      playerState: playerState || {}, eventLog: eventLog || [], narrativeContext, apiKey
     })
 
     if (gameId) {
@@ -762,6 +791,78 @@ app.post(`${BASE}/api/world/zone`, async (req, res) => {
     res.json(zoneData)
   } catch (e) {
     res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/zone-stream  区域内容流式生成（SSE）
+app.post(`${BASE}/api/world/zone-stream`, async (req, res) => {
+  try {
+    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, narrativeContext, apiKey } = req.body
+    if (!zoneId || !worldConfig) return res.status(400).json({ error: '缺少 zoneId 或 worldConfig' })
+
+    // 检查缓存
+    if (gameId) {
+      const cached = worldGameDb.getZoneCache(gameId, zoneId)
+      if (cached) {
+        console.info(`[world/zone-stream] 缓存命中: ${zoneId}`)
+        // 直接返回缓存结果（格式化为 done 事件）
+        res.writeHead(200, {
+          'Content-Type':      'text/event-stream; charset=utf-8',
+          'Cache-Control':     'no-cache',
+          'Connection':        'keep-alive',
+          'X-Accel-Buffering': 'no',
+        })
+        res.write(`data: ${JSON.stringify({ type: 'done', result: cached, fromCache: true })}\n\n`)
+        res.end()
+        return
+      }
+    }
+
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey（无缓存时必需）' })
+
+    res.writeHead(200, {
+      'Content-Type':      'text/event-stream; charset=utf-8',
+      'Cache-Control':     'no-cache',
+      'Connection':        'keep-alive',
+      'X-Accel-Buffering': 'no',
+    })
+
+    const { generateZoneStream } = await import('./ai/WorldAgent.js')
+    let finalResult = null
+
+    for await (const chunk of generateZoneStream({
+      worldConfig,
+      zone: zone || { id: zoneId, name: zoneId, type: 'field', brief: '', exits: [] },
+      playerState: playerState || {},
+      eventLog: eventLog || [],
+      narrativeContext,
+      apiKey
+    })) {
+      res.write(chunk)
+
+      // 提取最终结果用于缓存
+      try {
+        const data = JSON.parse(chunk.replace('data: ', '').trim())
+        if (data.type === 'done') finalResult = data.result
+      } catch {}
+    }
+
+    // 缓存结果
+    if (gameId && finalResult) {
+      try {
+        worldGameDb.setZoneCache(gameId, zoneId, finalResult)
+        console.info(`[world/zone-stream] 已缓存: ${zoneId}`)
+      } catch (e) {
+        console.warn('[world/zone-stream] 缓存写入失败:', e.message)
+      }
+    }
+
+    res.end()
+  } catch (e) {
+    try {
+      res.write(`data: ${JSON.stringify({ type: 'error', msg: e.message })}\n\n`)
+      res.end()
+    } catch {}
   }
 })
 
@@ -825,6 +926,198 @@ app.post(`${BASE}/api/world/event-outcome`, async (req, res) => {
     const { generateEventOutcome } = await import('./ai/WorldAgent.js')
     const outcome = await generateEventOutcome({ worldConfig, event, choice, playerState, apiKey })
     res.json(outcome)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ══════════════════════════════════════════════════════════
+// 叙事大纲 API（NarrativeArc）
+// ══════════════════════════════════════════════════════════
+
+// ══════════════════════════════════════════════════════════
+// 战斗 DSL 缓存 API（BattleDSL）
+// ══════════════════════════════════════════════════════════
+
+// POST /mvp/api/world/battle-pregenerate  批量预生成战斗 DSL（进入区域后后台调用）
+app.post(`${BASE}/api/world/battle-pregenerate`, async (req, res) => {
+  try {
+    const { gameId, count, worldTheme, apiKey } = req.body
+    if (!gameId) return res.status(400).json({ error: '缺少 gameId' })
+    const n = Math.min(count || 5, 10) // 一次最多预生成 10 个
+
+    const { generateBattleDSL, getBattleTemplate } = await import('./ai/gameSceneAgent.js')
+    const results = []
+
+    for (let i = 0; i < n; i++) {
+      const cacheKey = `battle_${Date.now()}_${i}`
+      let dsl
+
+      // 优先使用内置模板（零延迟）
+      if (!apiKey || Math.random() < 0.3) {
+        dsl = getBattleTemplate(worldTheme || 'fantasy')
+      } else {
+        // 调用 LLM 生成 DSL
+        try {
+          dsl = await generateBattleDSL({ worldTheme, difficulty: 'normal' }, apiKey)
+        } catch (e) {
+          console.warn('[battle-pregenerate] LLM 调用失败，使用模板:', e.message)
+          dsl = getBattleTemplate(worldTheme || 'fantasy')
+        }
+      }
+
+      battleCacheDb.upsert(gameId, cacheKey, dsl)
+      results.push({ cacheKey, dsl })
+    }
+
+    console.info(`[battle-pregenerate] 已预生成 ${results.length} 个战斗 DSL，gameId=${gameId}`)
+    res.json({ ok: true, count: results.length, results })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/world/battle-cache/:slug  获取某游戏的战斗缓存列表
+app.get(`${BASE}/api/world/battle-cache/:slug`, (req, res) => {
+  try {
+    const game = worldGameDb.findBySlug(req.params.slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+
+    const rows = battleCacheDb.listByGame(game.id)
+    const caches = rows.map(r => ({ cacheKey: r.cache_key, dsl: JSON.parse(r.dsl_json) }))
+    res.json(caches)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/battle-dsl  战斗 DSL 生成（优先缓存，其次模板，最后 LLM）
+app.post(`${BASE}/api/world/battle-dsl`, async (req, res) => {
+  try {
+    const { gameId, ctx, apiKey, preferCache } = req.body
+    if (!gameId) return res.status(400).json({ error: '缺少 gameId' })
+
+    // 1. 优先从缓存随机取一个
+    if (preferCache !== false) {
+      const cached = battleCacheDb.getRandom(gameId)
+      if (cached) {
+        return res.json({ dsl: cached, fromCache: true })
+      }
+    }
+
+    // 2. 无缓存时用模板
+    const { generateBattleDSL, getBattleTemplate } = await import('./ai/gameSceneAgent.js')
+    if (!apiKey) {
+      const template = getBattleTemplate(ctx?.worldTheme || 'fantasy')
+      return res.json({ dsl: template, fromTemplate: true })
+    }
+
+    // 3. 调用 LLM 生成
+    const dsl = await generateBattleDSL(ctx || {}, apiKey)
+    res.json({ dsl, fromLLM: true })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/battle-scene  完整战斗场景生成（DSL → Scene Code）
+app.post(`${BASE}/api/world/battle-scene`, async (req, res) => {
+  try {
+    const { gameId, ctx, apiKey } = req.body
+    if (!ctx) return res.status(400).json({ error: '缺少 ctx' })
+
+    // 1. 尝试从缓存取 DSL
+    let dsl = null
+    if (gameId) {
+      dsl = battleCacheDb.getRandom(gameId)
+    }
+
+    // 2. 无缓存时生成 DSL
+    if (!dsl) {
+      const { generateBattleDSL, getBattleTemplate } = await import('./ai/gameSceneAgent.js')
+      if (apiKey) {
+        try {
+          dsl = await generateBattleDSL(ctx, apiKey)
+        } catch (e) {
+          console.warn('[battle-scene] DSL 生成失败，使用模板:', e.message)
+          dsl = getBattleTemplate(ctx.worldTheme || 'fantasy')
+        }
+      } else {
+        dsl = getBattleTemplate(ctx.worldTheme || 'fantasy')
+      }
+    }
+
+    // 3. DSL → Scene Code
+    const { dslToScene } = await import('./ai/gameSceneAgent.js')
+    const sceneCode = dslToScene(dsl, ctx)
+
+    res.json({ sceneCode, dsl, fromCache: !!gameId && !!battleCacheDb.get(gameId, 'any') })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ══════════════════════════════════════════════════════════
+
+// POST /mvp/api/world/narrative/generate  生成叙事大纲（需登录 + apiKey）
+// 在世界创建后调用，生成的大纲持久化到 world_narrative 表
+app.post(`${BASE}/api/world/narrative/generate`, requireAuth, async (req, res) => {
+  try {
+    const { slug, apiKey } = req.body
+    if (!slug)   return res.status(400).json({ error: '缺少 slug' })
+    if (!apiKey) return res.status(400).json({ error: '缺少 apiKey' })
+
+    const game = worldGameDb.findByUserIdAndSlug(req.user.id, slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+
+    // 如果已经有大纲直接返回（幂等）
+    const existing = narrativeDb.get(game.id)
+    if (existing) return res.json({ narrativeArc: existing.narrativeArc, currentActId: existing.currentActId, completedMQs: existing.completedMQs, cached: true })
+
+    const worldConfig = JSON.parse(game.world_config)
+    const { generateNarrativeArc } = await import('./ai/WorldAgent.js')
+    const narrativeArc = await generateNarrativeArc(worldConfig, apiKey)
+
+    // 初始幕次 = 第一幕
+    const currentActId = narrativeArc.acts?.[0]?.id || ''
+    narrativeDb.upsert({ gameId: game.id, narrativeArc, currentActId, completedMQs: [] })
+
+    res.json({ narrativeArc, currentActId, completedMQs: [], cached: false })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/world/narrative/:slug  读取叙事大纲
+app.get(`${BASE}/api/world/narrative/:slug`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+    const game        = worldGameDb.findBySlug(req.params.slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+    if (game.is_public !== 1 && (!currentUser || game.user_id !== currentUser.id)) {
+      return res.status(403).json({ error: '无权访问' })
+    }
+
+    const data = narrativeDb.get(game.id)
+    if (!data) return res.status(404).json({ error: '尚未生成叙事大纲' })
+
+    res.json(data)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/world/narrative/advance  推进大纲进度（完成主线任务/换幕）
+app.post(`${BASE}/api/world/narrative/advance`, requireAuth, (req, res) => {
+  try {
+    const { slug, currentActId, completedMQs } = req.body
+    if (!slug) return res.status(400).json({ error: '缺少 slug' })
+
+    const game = worldGameDb.findByUserIdAndSlug(req.user.id, slug)
+    if (!game) return res.status(404).json({ error: '游戏不存在' })
+
+    narrativeDb.advance({ gameId: game.id, currentActId, completedMQs })
+    res.json({ ok: true })
   } catch (e) {
     res.status(500).json({ error: e.message })
   }

@@ -90,9 +90,10 @@ export function createWorldScene(Phaser) {
       this._onOpenMenu   = onOpenMenu   || (() => {})
 
       // 内部状态：地图尺寸动态适配屏幕（确保地图铺满，无蓝色/黑色边框）
-      // world-canvas-mount 扣除顶部 44px 工具栏后的可用区域
-      const availW = (typeof window !== 'undefined' ? window.innerWidth  : 1280)
-      const availH = (typeof window !== 'undefined' ? window.innerHeight : 960) - 44
+      // 使用 world-canvas-mount 实际尺寸（已扣除顶栏和叙事 HUD）
+      const mountEl = typeof document !== 'undefined' ? document.getElementById('world-canvas-mount') : null
+      const availW = mountEl?.clientWidth  || (typeof window !== 'undefined' ? window.innerWidth  : 1280)
+      const availH = mountEl?.clientHeight || (typeof window !== 'undefined' ? window.innerHeight - 92 : 868)
       this._mapW = Math.max(24, Math.ceil(availW / TILE_SIZE) + 2)   // 额外+2列确保铺满
       this._mapH = Math.max(20, Math.ceil(availH / TILE_SIZE) + 2)   // 额外+2行确保铺满
       this._tileMap    = null

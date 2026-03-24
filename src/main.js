@@ -988,7 +988,7 @@ async function playWorldGame(slug, title) {
       throw new Error(err.error || '游戏加载失败')
     }
 
-    const { gameId, worldConfig, save, zoneCaches } = await res.json()
+    const { gameId, worldConfig, save, zoneCaches, narrative } = await res.json()
 
     // 获取 API Key（优先使用 worldApiKeyEl，其次 apiKeyEl）
     const apiKey = worldApiKeyEl?.value.trim() || apiKeyEl?.value.trim() || ''
@@ -1003,6 +1003,7 @@ async function playWorldGame(slug, title) {
       gameId,
       worldConfig,
       initialSave:  save,
+      narrative,        // 叙事大纲（已生成时直接传入，无需额外请求）
       apiKey,
       token:        isLoggedIn() ? getToken() : null,
       zoneCaches:   zoneCaches || {},

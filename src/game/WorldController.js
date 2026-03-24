@@ -36,11 +36,14 @@ export class WorldController {
    */
   constructor({
     gameSlug, gameId, worldConfig, initialSave,
+    narrative,
     apiKey, token,
     onStatusChange = () => {},
     onReturnToLobby = () => {},
     zoneCaches = {}
   }) {
+    // 保存传入的大纲（如已从 world/load 返回）
+    this._narrativeFromLoad = narrative || null
     this._slug          = gameSlug
     this._gameId        = gameId
     this._worldConfig   = worldConfig
@@ -83,6 +86,14 @@ export class WorldController {
     // ── 区域内容缓存（内存 + 服务端预热）──────────
     this._zoneCaches = { ...zoneCaches }
 
+    // ── 叙事大纲系统 ─────────────────────────────
+    // narrativeArc: 完整大纲 JSON（由 WorldAgent.generateNarrativeArc 生成）
+    // currentActId: 当前激活的幕次 id
+    // completedMQs: 已完成的主线任务 id 集合
+    this._narrativeArc  = null
+    this._currentActId  = ''
+    this._completedMQs  = new Set()
+
     // ── Phaser 实例 ──────────────────────────────
     this._phaserGame = null
     this._scene      = null
@@ -94,6 +105,312 @@ export class WorldController {
     this._retryCount = 0
     this._maxRetries = 3
     this._lastValidZone = null
+  }
+
+  // ─────────────────────────────────────────────
+  // 叙事大纲：加载 / 初始化
+  // ─────────────────────────────────────────────
+
+  /**
+   * 从服务端加载叙事大纲；若不存在则异步生成一份
+   * 由 launch() 在 Phaser 启动后异步调用（不阻塞游戏主线程）
+   */
+  async _initNarrativeArc(narrativeFromLoad) {
+    // 如果 world/load 已一并返回了大纲，直接用
+    if (narrativeFromLoad?.narrativeArc) {
+      this._narrativeArc = narrativeFromLoad.narrativeArc
+      this._currentActId = narrativeFromLoad.currentActId || narrativeFromLoad.narrativeArc.acts?.[0]?.id || ''
+      this._completedMQs = new Set(narrativeFromLoad.completedMQs || [])
+      // 同步到 worldState（供 zone/NPC 生成使用）
+      this._worldState.currentActId = this._currentActId
+      this._worldState.flags = [...new Set([...(this._worldState.flags || []), ...this._getActFlags()])]
+      console.log('[NarrativeArc] 已从缓存加载大纲，当前幕次:', this._currentActId)
+      this._refreshNarrativeHUD()
+      return
+    }
+
+    // 无大纲：后台异步生成（不阻塞玩家）
+    if (!this._apiKey || !this._slug || !this._token) return
+
+    try {
+      const headers = { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this._token}` }
+      const res = await fetch(`${API_BASE}/api/world/narrative/generate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ slug: this._slug, apiKey: this._apiKey })
+      })
+      if (!res.ok) return
+      const data = await res.json()
+      this._narrativeArc = data.narrativeArc
+      this._currentActId = data.currentActId || data.narrativeArc?.acts?.[0]?.id || ''
+      this._completedMQs = new Set(data.completedMQs || [])
+      this._worldState.currentActId = this._currentActId
+      this._worldState.flags = [...new Set([...(this._worldState.flags || []), ...this._getActFlags()])]
+      console.log('[NarrativeArc] 大纲生成完成，当前幕次:', this._currentActId)
+      this._refreshNarrativeHUD()
+    } catch (e) {
+      console.warn('[NarrativeArc] 大纲初始化失败（不影响游戏）:', e.message)
+    }
+  }
+
+  /**
+   * 获取当前画布顶部偏移（顶栏 + 叙事 HUD）
+   * 用于 Phaser 画布高度计算
+   */
+  _getCanvasTopOffset() {
+    // 顶栏固定 44px
+    const topbar = 44
+    // 叙事 HUD 显示时额外占 48px
+    const hud = this._narrativeArc?.acts?.length ? 48 : 0
+    return topbar + hud
+  }
+
+  /** 提取当前幕次应设置的 flags */
+  _getActFlags() {
+    if (!this._narrativeArc || !this._currentActId) return []
+    const act = this._narrativeArc.acts?.find(a => a.id === this._currentActId)
+    return act?.flagsSet || []
+  }
+
+  /**
+   * 生成当前叙事上下文摘要（注入到 zone/NPC/event 的 AI prompt）
+   */
+  _getNarrativeContext() {
+    if (!this._narrativeArc?.acts?.length) return ''
+
+    const currentAct = this._narrativeArc.acts.find(a => a.id === this._currentActId)
+      || this._narrativeArc.acts[0]
+    const antagonist = this._narrativeArc.antagonist
+    const flags = new Set(this._worldState?.flags || [])
+
+    // 当前阶段激活的世界事件
+    const activeWorldEvents = (this._narrativeArc.worldEvents || [])
+      .filter(e => e.triggerAct <= (currentAct?.phase || 1))
+      .slice(-3)
+      .map(e => `- ${e.name}: ${e.desc}`)
+      .join('\n')
+
+    // 当前幕次的待完成主线任务
+    const pendingMainQuests = (this._narrativeArc.mainQuestChain || [])
+      .filter(q => q.act === (currentAct?.phase || 1) && !this._completedMQs.has(q.id))
+      .map(q => `[主线] ${q.title}: ${q.objective}`)
+      .join('\n')
+
+    // 势力格局
+    const factions = (this._narrativeArc.factions || [])
+      .map(f => `${f.name}（${f.stance}）: ${f.goal}`)
+      .join('；')
+
+    return `
+【当前剧情阶段】${currentAct?.name || ''}（第${currentAct?.phase || 1}幕/共${this._narrativeArc.acts.length}幕）
+主线：${this._narrativeArc.logline || ''}
+本幕目标：${currentAct?.summary || ''}
+本幕世界变化：${currentAct?.worldChange || ''}
+主要对手：${antagonist ? `${antagonist.name} — ${antagonist.motivation}` : '（尚未揭示）'}
+活跃世界事件：
+${activeWorldEvents || '（暂无）'}
+势力格局：${factions || '（未知）'}
+待完成主线任务：
+${pendingMainQuests || '（继续探索）'}`.trim()
+  }
+
+  /**
+   * 完成主线任务（由任务完成处理器调用）
+   * 同时检查是否应推进到下一幕
+   */
+  async _completeMQAndCheckAdvance(mqId) {
+    if (!this._narrativeArc || !mqId) return
+    if (this._completedMQs.has(mqId)) return
+
+    this._completedMQs.add(mqId)
+    this._worldState.flags.push(`${mqId}_completed`)
+
+    // 检查当前幕所有主线任务是否全部完成
+    const currentAct = this._narrativeArc.acts?.find(a => a.id === this._currentActId)
+      || this._narrativeArc.acts?.[0]
+    if (!currentAct) return
+
+    const currentActPhase = currentAct.phase
+    const actQuests = (this._narrativeArc.mainQuestChain || [])
+      .filter(q => q.act === currentActPhase)
+
+    const allCompleted = actQuests.length > 0
+      && actQuests.every(q => this._completedMQs.has(q.id))
+
+    if (allCompleted) {
+      await this._advanceNarrativeAct(currentAct)
+    } else {
+      // 仅同步进度到服务端
+      this._syncNarrativeProgress()
+    }
+  }
+
+  /** 推进到下一幕 */
+  async _advanceNarrativeAct(currentAct) {
+    const currentIdx = this._narrativeArc.acts.findIndex(a => a.id === currentAct.id)
+    if (currentIdx < 0 || currentIdx >= this._narrativeArc.acts.length - 1) {
+      // 已是最后一幕
+      this._worldState.flags.push('story_completed')
+      this._showActAdvanceNotice(null) // 最终结局提示
+      this._syncNarrativeProgress()
+      return
+    }
+
+    const nextAct = this._narrativeArc.acts[currentIdx + 1]
+    this._currentActId = nextAct.id
+    this._worldState.currentActId = nextAct.id
+
+    // 激活下一幕的 flags
+    if (nextAct.flagsSet) {
+      for (const f of nextAct.flagsSet) {
+        if (!this._worldState.flags.includes(f)) this._worldState.flags.push(f)
+      }
+    }
+    this._worldState.flags.push(`${nextAct.id}_started`)
+    this._worldState.flags.push(`${currentAct.id}_completed`)
+
+    this._refreshNarrativeHUD()
+    this._showActAdvanceNotice(nextAct)
+    this._syncNarrativeProgress()
+
+    console.log(`[NarrativeArc] 推进至第${nextAct.phase}幕：${nextAct.name}`)
+  }
+
+  /** 同步大纲进度到服务端（幂等，后台静默） */
+  async _syncNarrativeProgress() {
+    if (!this._slug || !this._token) return
+    try {
+      await fetch(`${API_BASE}/api/world/narrative/advance`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${this._token}` },
+        body: JSON.stringify({
+          slug:         this._slug,
+          currentActId: this._currentActId,
+          completedMQs: [...this._completedMQs]
+        })
+      })
+    } catch (e) {
+      console.warn('[NarrativeArc] 进度同步失败（不影响游戏）:', e.message)
+    }
+  }
+
+  /**
+   * 刷新叙事 HUD（在顶栏下方显示当前幕次、主线目标）
+   * 调用时机：初始化大纲后、推进幕次后
+   */
+  _refreshNarrativeHUD() {
+    const hud = document.getElementById('narrative-hud')
+    const canvasMount = document.getElementById('world-canvas-mount')
+
+    // 无大纲时隐藏 HUD
+    if (!this._narrativeArc?.acts?.length) {
+      if (hud) hud.style.display = 'none'
+      if (canvasMount) canvasMount.style.top = '44px'
+      return
+    }
+
+    if (hud) hud.style.display = 'flex'
+    if (canvasMount) canvasMount.style.top = '92px'
+
+    const currentAct = this._narrativeArc.acts.find(a => a.id === this._currentActId)
+      || this._narrativeArc.acts[0]
+
+    // 当前幕次
+    const actEl = document.getElementById('narrative-act')
+    if (actEl) {
+      actEl.textContent = `第${currentAct?.phase || 1}幕：${currentAct?.name || '未知篇章'}`
+    }
+
+    // 主线标题
+    const titleEl = document.getElementById('narrative-title')
+    if (titleEl) {
+      titleEl.textContent = this._narrativeArc.title || ''
+    }
+
+    // 当前幕次目标摘要
+    const summaryEl = document.getElementById('narrative-summary')
+    if (summaryEl) {
+      summaryEl.textContent = currentAct?.summary || ''
+    }
+
+    // 待完成主线任务列表
+    const questsEl = document.getElementById('narrative-quests')
+    if (questsEl) {
+      const pendingQuests = (this._narrativeArc.mainQuestChain || [])
+        .filter(q => q.act === (currentAct?.phase || 1) && !this._completedMQs.has(q.id))
+        .slice(0, 3) // 最多显示 3 个
+
+      if (pendingQuests.length === 0) {
+        questsEl.innerHTML = '<span style="color:rgba(180,220,180,0.6);">✓ 当前幕次任务已全部完成</span>'
+      } else {
+        questsEl.innerHTML = pendingQuests.map((q, i) =>
+          `<span class="narrative-quest-item">${i + 1}. ${q.title}</span>`
+        ).join('')
+      }
+    }
+
+    // 进度指示器
+    const progressEl = document.getElementById('narrative-progress')
+    if (progressEl) {
+      const totalActs = this._narrativeArc.acts.length
+      const currentPhase = currentAct?.phase || 1
+      progressEl.textContent = `${currentPhase}/${totalActs}`
+    }
+
+    // 更新主题色
+    const accentColor = this._worldConfig?.palette?.accent || '#7ecfff'
+    if (hud) hud.style.setProperty('--narrative-accent', accentColor)
+  }
+
+  /** 显示幕次推进通知（浮动提示） */
+  _showActAdvanceNotice(nextAct) {
+    const mountEl = document.getElementById('world-canvas-mount')
+      || document.getElementById('world-screen')
+      || document.body
+
+    const notice = document.createElement('div')
+    notice.style.cssText = `
+      position: absolute;
+      top: 60px; left: 50%; transform: translateX(-50%);
+      z-index: 600;
+      background: linear-gradient(135deg, rgba(20,10,40,0.97), rgba(40,20,10,0.97));
+      border: 1px solid ${this._worldConfig?.palette?.accent || '#7ecfff'}66;
+      border-radius: 10px;
+      padding: 14px 24px;
+      text-align: center;
+      font-family: serif, sans-serif;
+      box-shadow: 0 4px 32px rgba(0,0,0,0.6);
+      opacity: 0;
+      transition: opacity 0.4s ease;
+      pointer-events: none;
+      max-width: 340px;
+    `
+
+    const accent = this._worldConfig?.palette?.accent || '#7ecfff'
+
+    if (!nextAct) {
+      // 故事终章
+      notice.innerHTML = `
+        <div style="font-size:22px;margin-bottom:6px;">🏆</div>
+        <div style="font-size:13px;color:${accent};letter-spacing:0.1em;">传说已完成</div>
+        <div style="font-size:11px;color:rgba(200,200,200,0.6);margin-top:4px;">${this._narrativeArc?.title || '故事'} 的故事走向了终章</div>
+      `
+    } else {
+      notice.innerHTML = `
+        <div style="font-size:11px;color:rgba(180,180,255,0.5);letter-spacing:0.15em;margin-bottom:4px;">— 剧情推进 —</div>
+        <div style="font-size:16px;color:${accent};letter-spacing:0.08em;font-weight:bold;">第${nextAct.phase}幕：${nextAct.name}</div>
+        <div style="font-size:11px;color:rgba(200,200,200,0.55);margin-top:6px;line-height:1.5;">${(nextAct.worldChange || '').slice(0, 60)}</div>
+      `
+    }
+
+    mountEl.appendChild(notice)
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { notice.style.opacity = '1' })
+    })
+    setTimeout(() => {
+      notice.style.opacity = '0'
+      setTimeout(() => notice.remove(), 450)
+    }, 4500)
   }
 
   // ─────────────────────────────────────────────
@@ -200,9 +517,9 @@ export class WorldController {
 
       this._scene = buildScene(this._currentZoneId, zoneData, currentZoneMeta)
 
-      // world-canvas-mount 高度 = 全屏 - 顶栏 44px，宽度全屏
+      // world-canvas-mount 高度 = 全屏 - 顶栏 - 叙事 HUD
       const canvasW = window.innerWidth
-      const canvasH = window.innerHeight - 44
+      const canvasH = window.innerHeight - this._getCanvasTopOffset()
       // 背景色：优先用区域的 ambientColor，降级用 palette.bg，再降级用偏暖深色
       const bgColor = zoneData?.ambientColor
         || this._worldConfig.palette?.bg
@@ -234,6 +551,10 @@ export class WorldController {
       this._buildSceneCallback = buildScene
       this._phaserResolve      = resolve
       this._phaserPhaser       = Phaser
+
+      // 异步初始化叙事大纲（不阻塞游戏主线程）
+      // 如果 world/load 已带来大纲数据直接用，否则在后台生成
+      setTimeout(() => this._initNarrativeArc(this._narrativeFromLoad), 800)
     })
   }
 
@@ -503,9 +824,9 @@ export class WorldController {
     const Phaser = this._phaserPhaser
     this._scene = this._buildSceneCallback(targetZoneId, zoneData, zoneMeta)
 
-    // world-canvas-mount 高度 = 全屏 - 顶栏 44px，宽度全屏
+    // world-canvas-mount 高度 = 全屏 - 顶栏 - 叙事 HUD
     const canvasW2 = window.innerWidth
-    const canvasH2 = window.innerHeight - 44
+    const canvasH2 = window.innerHeight - this._getCanvasTopOffset()
     // 背景色：优先用区域的 ambientColor，降级用 palette.bg，再降级用偏暖深色
     const bgColor2 = zoneData?.ambientColor
       || this._worldConfig.palette?.bg
@@ -532,6 +853,77 @@ export class WorldController {
     setTimeout(() => this._hideZoneTransitionOverlay(), 650)
 
     this._onStatus('')
+
+    // ── 后台预加载相邻区域（不阻塞当前显示）──────────
+    setTimeout(() => this._prefetchAdjacentZones(targetZoneId), 1200)
+  }
+
+  /**
+   * 后台预加载相邻区域（提升区域切换速度）
+   * 在当前区域渲染完成后静默执行
+   */
+  async _prefetchAdjacentZones(currentZoneId) {
+    const zoneMeta = this._getZoneMeta(currentZoneId)
+    if (!zoneMeta?.exits?.length) return
+
+    const adjacentZoneIds = zoneMeta.exits
+      .map(exit => {
+        // 格式: "north:forest_path" 或直接 "forest_path"
+        const parts = exit.split(':')
+        return parts[parts.length - 1].trim()
+      })
+      .filter(zid => zid && !this._zoneCaches[zid])  // 排除已缓存的
+
+    if (adjacentZoneIds.length === 0) return
+
+    console.log(`[WorldController] 预加载相邻区域: ${adjacentZoneIds.join(', ')}`)
+
+    // 并行预加载，但只取第一个（避免同时发起太多请求）
+    const firstZoneId = adjacentZoneIds[0]
+    try {
+      await this._loadZone(firstZoneId)
+      console.log(`[WorldController] 预加载完成: ${firstZoneId}`)
+    } catch (e) {
+      console.warn(`[WorldController] 预加载失败: ${firstZoneId}`, e.message)
+    }
+
+    // ── 同时预生成战斗 DSL 缓存 ─────────────────────────────────
+    this._prefetchBattleDSL()
+  }
+
+  /**
+   * 后台预生成战斗 DSL（进入区域后静默执行）
+   * 预生成的 DSL 存入数据库，战斗时秒级命中
+   */
+  async _prefetchBattleDSL() {
+    if (!this._gameId) return
+    if (this._battleDslPrefetching) return // 防止重复调用
+    this._battleDslPrefetching = true
+
+    try {
+      const headers = { 'Content-Type': 'application/json' }
+      if (this._token) headers['Authorization'] = `Bearer ${this._token}`
+
+      const res = await fetch(`${API_BASE}/api/world/battle-pregenerate`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          gameId: this._gameId,
+          count: 5,
+          worldTheme: this._worldConfig?.theme || 'fantasy',
+          apiKey: this._apiKey
+        })
+      })
+
+      if (res.ok) {
+        const data = await res.json()
+        console.log(`[WorldController] 预生成战斗 DSL: ${data.count} 个`)
+      }
+    } catch (e) {
+      console.warn('[WorldController] 战斗 DSL 预生成失败:', e.message)
+    } finally {
+      this._battleDslPrefetching = false
+    }
   }
 
   // ─────────────────────────────────────────────
@@ -932,7 +1324,7 @@ export class WorldController {
   }
 
   // ─────────────────────────────────────────────
-  // 加载区域内容（内存缓存 → API 缓存 → LLM 生成）
+  // 加载区域内容（内存缓存 → API 缓存 → LLM 流式生成）
   // ─────────────────────────────────────────────
 
   async _loadZone(zoneId) {
@@ -941,13 +1333,13 @@ export class WorldController {
       return this._zoneCaches[zoneId]
     }
 
-    // 2. 服务端缓存 / LLM 生成
+    // 2. 服务端缓存 / LLM 流式生成
     const zoneMeta = this._getZoneMeta(zoneId)
 
     this._onStatus(`🌍 AI 正在生成「${zoneMeta?.name || zoneId}」区域…`)
 
-    // 超时处理
-    const timeout = 300000  // 30秒超时
+    // 超时处理（流式可以有更长超时，因为会持续返回数据）
+    const timeout = 60000  // 60秒超时
     const controller = new AbortController()
     const timeoutId = setTimeout(() => controller.abort(), timeout)
 
@@ -955,18 +1347,20 @@ export class WorldController {
       const headers = { 'Content-Type': 'application/json' }
       if (this._token) headers['Authorization'] = `Bearer ${this._token}`
 
-      const res = await fetch(`${API_BASE}/api/world/zone`, {
+      // 使用流式 API
+      const res = await fetch(`${API_BASE}/api/world/zone-stream`, {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          slug:         this._slug,
-          gameId:       this._gameId,
+          slug:             this._slug,
+          gameId:           this._gameId,
           zoneId,
-          zone:         zoneMeta,
-          worldConfig:  this._worldConfig,
-          playerState:  this._playerState,
-          eventLog:     this._eventLog.slice(-10),
-          apiKey:       this._apiKey,
+          zone:             zoneMeta,
+          worldConfig:      this._worldConfig,
+          playerState:      this._playerState,
+          eventLog:         this._eventLog.slice(-10),
+          narrativeContext: this._getNarrativeContext(),
+          apiKey:           this._apiKey,
         }),
         signal: controller.signal
       })
@@ -978,7 +1372,54 @@ export class WorldController {
         throw new Error(err.error || `HTTP ${res.status}`)
       }
 
-      const zoneData = await res.json()
+      // ── SSE 流式读取 ──────────────────────────────────────
+      const reader  = res.body.getReader()
+      const decoder = new TextDecoder()
+      let   sseBuffer = ''
+      let   zoneData  = null
+      let   streamText = ''  // 累积的生成文本（可用于显示进度）
+
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+
+        sseBuffer += decoder.decode(value, { stream: true })
+        const lines = sseBuffer.split('\n')
+        sseBuffer = lines.pop()
+
+        for (const line of lines) {
+          const trimmed = line.trim()
+          if (!trimmed || !trimmed.startsWith('data:')) continue
+          const dataStr = trimmed.slice(5).trim()
+          if (dataStr === '[DONE]') continue
+
+          try {
+            const msg = JSON.parse(dataStr)
+
+            if (msg.type === 'delta') {
+              // 增量文本：可以用来显示生成进度
+              streamText += msg.text
+              // 更新状态显示（每50字符更新一次，避免频繁更新）
+              if (streamText.length % 50 < 5) {
+                this._onStatus(`🌍 生成中… (${streamText.length}字)`)
+              }
+
+            } else if (msg.type === 'done') {
+              // 流结束：获取完整结果
+              zoneData = msg.result
+
+            } else if (msg.type === 'error') {
+              throw new Error(msg.msg || '生成失败')
+            }
+          } catch (parseErr) {
+            // 忽略无法解析的 SSE 行
+          }
+        }
+      }
+
+      if (!zoneData) {
+        throw new Error('未能获取区域数据')
+      }
 
       // 验证返回数据结构
       if (!this._validateZoneData(zoneData)) {
@@ -1143,14 +1584,15 @@ export class WorldController {
         method: 'POST',
         headers,
         body: JSON.stringify({
-          slug:          this._slug,
-          worldConfig:   this._worldConfig,
+          slug:             this._slug,
+          worldConfig:      this._worldConfig,
           npc,
-          playerState:   this._playerState,
-          dialogHistory: dialogHistory || [],
+          playerState:      this._playerState,
+          dialogHistory:    dialogHistory || [],
           npcMemories,
           activeQuests,
-          apiKey:        this._apiKey,
+          narrativeContext: this._getNarrativeContext(),  // 注入叙事上下文
+          apiKey:           this._apiKey,
         })
       })
 
@@ -1394,12 +1836,40 @@ export class WorldController {
     this._showBattleTransitionOverlay(combatCtx)
 
     try {
-      // ── 3. 请求 LLM 生成战斗场景（动画此时正在播放）──
+      // ── 3. 请求战斗场景（v2: DSL 路径）────────────────
       let sceneCode = ''
-      if (this._apiKey) {
+      const headers = { 'Content-Type': 'application/json' }
+      if (this._token) headers['Authorization'] = `Bearer ${this._token}`
+
+      // 3a. 优先尝试从缓存取 DSL
+      if (this._gameId) {
         try {
-          const headers = { 'Content-Type': 'application/json' }
-          if (this._token) headers['Authorization'] = `Bearer ${this._token}`
+          const dslRes = await fetch(`${API_BASE}/api/world/battle-dsl`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              gameId: this._gameId,
+              ctx: combatCtx,
+              preferCache: true
+            })
+          })
+          if (dslRes.ok) {
+            const dslData = await dslRes.json()
+            if (dslData.dsl) {
+              // DSL → Scene Code（前端编译）
+              const { dslToScene } = await import('./BattleDSLRuntime.js')
+              sceneCode = dslToScene(dslData.dsl, combatCtx)
+              console.log(`[WorldController] 战斗 DSL ${dslData.fromCache ? '缓存命中' : '生成成功'}`)
+            }
+          }
+        } catch (e) {
+          console.warn('[WorldController] DSL 获取失败:', e.message)
+        }
+      }
+
+      // 3b. 缓存未命中时，走旧接口（兼容）
+      if (!sceneCode && this._apiKey) {
+        try {
           const res = await fetch(`${API_BASE}/api/game/gen-scene`, {
             method: 'POST',
             headers,
@@ -1407,12 +1877,14 @@ export class WorldController {
               ctx: combatCtx,
               apiKey: this._apiKey,
               slug: this._slug,
-              cacheKey: `world_${this._currentZoneId}_${combatCtx.gameId}`
+              cacheKey: `world_${this._currentZoneId}_${combatCtx.gameId}`,
+              useDSL: true  // 启用 DSL 模式
             })
           })
           if (res.ok) {
             const data = await res.json()
             sceneCode = data.sceneCode || ''
+            console.log(`[WorldController] 战斗场景 ${data.fromTemplate ? '使用模板' : data.fromDSL ? 'DSL生成' : '生成完成'}`)
           }
         } catch (e) {
           console.warn('[WorldController] 战斗场景生成失败:', e.message)
@@ -1704,9 +2176,9 @@ export class WorldController {
     const Phaser = this._phaserPhaser
     this._scene = this._buildSceneCallback(this._currentZoneId, zoneData, zoneMeta)
 
-    // world-canvas-mount 高度 = 全屏 - 顶栏 44px，宽度全屏
+    // world-canvas-mount 高度 = 全屏 - 顶栏 - 叙事 HUD
     const canvasW3 = window.innerWidth
-    const canvasH3 = window.innerHeight - 44
+    const canvasH3 = window.innerHeight - this._getCanvasTopOffset()
     // 背景色：优先用区域的 ambientColor，降级用 palette.bg，再降级用偏暖深色
     const bgColor3 = zoneData?.ambientColor
       || this._worldConfig.palette?.bg
