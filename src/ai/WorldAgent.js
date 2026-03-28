@@ -290,9 +290,9 @@ ${(dialogHistory || []).slice(-8).map(d => `${d.speaker}: ${d.text}`).join('\n')
  *   data: {"type":"done","result":{...}}\n\n  — 完整解析结果（流结束时）
  *   data: {"type":"error","msg":"..."}\n\n    — 错误
  */
-export async function* generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey }) {
+export async function* generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, timeContext, crossZoneContext, apiKey }) {
   const memoriesText = (npcMemories || []).length > 0
-    ? npcMemories.slice(-4).map(m => `- ${m}`).join('\n')
+    ? npcMemories.slice(-6).map(m => `- ${m}`).join('\n')
     : '（首次相遇）'
 
   const activeQuestText = (activeQuests || []).filter(q => q.npcId === npc.id || (q.relatedNpcs || []).includes(npc.id)).length > 0
@@ -302,6 +302,7 @@ export async function* generateNpcDialogStream({ worldConfig, npc, playerState, 
 
   const userMessage = `
 【世界主题】${worldConfig.theme}
+【当前时间】${timeContext || ''}
 
 【NPC 信息】
 名字: ${npc.name}
@@ -314,6 +315,9 @@ NPC的秘密动机: ${npc.secretHint || '未知'}
 【NPC 对玩家的记忆】
 ${memoriesText}
 
+【世界动态（影响周围的跨区域事件）】
+${crossZoneContext || '（无可道风声）'}
+
 【玩家状态】
 名字: ${playerState.name || worldConfig.playerName}
 等级: ${playerState.level || 1}
@@ -323,7 +327,7 @@ ${memoriesText}
 【本次对话历史（最近8条）】
 ${(dialogHistory || []).slice(-8).map(d => `${d.speaker}: ${d.text}`).join('\n') || '（刚开始对话）'}
 
-请续接对话，记住NPC的性格和秘密，让回应有层次感。`.trim()
+请续接对话。如果当前是夜晚或清晨，NPC可能情绪有迹象或更加警惕。如果周围发生了重要事件，NPC会提及这些事情。`.trim()
 
   const response = await fetch('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
     method: 'POST',
@@ -760,9 +764,10 @@ ${pendingMainQuests || '（暂无，继续探索）'}`.trim()
  *   data: {"type":"done","result":{...}}\n\n  — 完整结果
  *   data: {"type":"error","msg":"..."}\n\n    — 错误
  */
-export async function* generateZoneStream({ worldConfig, zone, playerState, eventLog, narrativeContext, apiKey }) {
+export async function* generateZoneStream({ worldConfig, zone, playerState, eventLog, narrativeContext, timeContext, crossZoneContext, apiKey }) {
   const userMessage = `
 【世界主题】${worldConfig.theme} - ${worldConfig.description}
+${timeContext ? `【当前时间】${timeContext}` : ''}
 
 【当前区域】
 ID: ${zone.id}
@@ -782,9 +787,11 @@ HP: ${playerState.hp}/${playerState.maxHp}
 【近期事件】
 ${(eventLog || []).slice(-5).join('\n') || '（刚开始冒险）'}
 
+${crossZoneContext ? `【世界动态（影响此地的跨区域事件）】\n${crossZoneContext}` : ''}
+
 ${narrativeContext ? `【叙事上下文】\n${narrativeContext}` : ''}
 
-请生成这个区域的完整内容。`.trim()
+请生成这个区域的完整内容。如果当前时间是夜晚，区域描述应更阴暗，某些事件概率调整。如果有世界动态，NPC 台词或区域状态应有所体现。`.trim()
 
   const response = await fetch('https://open.bigmodel.cn/api/paas/v4/chat/completions', {
     method: 'POST',

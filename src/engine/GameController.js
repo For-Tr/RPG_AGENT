@@ -101,7 +101,8 @@ export class GameController {
 
   async init() {
     this._engine   = await createEngineFromJson(this.inkJson)
-    this._renderer = new Renderer(this.world, this.el)
+    // 传入世界主题，让 SVG 立绘背景随主题调色
+    this._renderer = new Renderer(this.world, this.el, this.world?.theme || '')
 
     // 初始化 ChapterBuffer（仅在章节模式下）
     if (this._chapterMode) {
@@ -125,12 +126,24 @@ export class GameController {
     this.destroy()
 
     this._onKeydown = (e) => {
-      if (e.code === 'Space' || e.code === 'Enter') this._advance()
+      if (e.code === 'Space' || e.code === 'Enter') {
+        // 如果打字机还在运行，先跳过（显示全文）；否则推进剧情
+        if (this._renderer?._typeFinishFn) {
+          this._renderer.skipTypewriter()
+        } else {
+          this._advance()
+        }
+      }
     }
     this._onClick = (e) => {
       if (e.target.classList.contains('choice-btn')) return
       if (e.target.closest('#history-panel')) return
-      this._advance()
+      // 如果打字机还在运行，先跳过（显示全文）；否则推进剧情
+      if (this._renderer?._typeFinishFn) {
+        this._renderer.skipTypewriter()
+      } else {
+        this._advance()
+      }
     }
 
     document.addEventListener('keydown', this._onKeydown)

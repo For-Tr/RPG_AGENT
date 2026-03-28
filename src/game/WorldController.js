@@ -60,10 +60,11 @@ export class WorldController {
       ? (typeof initialSave.worldState === 'string'
           ? JSON.parse(initialSave.worldState)
           : initialSave.worldState)
-      : { visitedZones: [], npcRelations: {}, flags: [], npcMemories: {} }
+      : { visitedZones: [], npcRelations: {}, flags: [], npcMemories: {}, crossZoneEvents: [] }
 
-    // 兼容旧存档（没有 npcMemories 字段）
-    if (!this._worldState.npcMemories) this._worldState.npcMemories = {}
+    // 兼容旧存档
+    if (!this._worldState.npcMemories)    this._worldState.npcMemories = {}
+    if (!this._worldState.crossZoneEvents) this._worldState.crossZoneEvents = []
 
     // ── 事件日志 ────────────────────────────────
     this._eventLog = initialSave?.eventLog
@@ -85,6 +86,11 @@ export class WorldController {
 
     // ── 区域内容缓存（内存 + 服务端预热）──────────
     this._zoneCaches = { ...zoneCaches }
+
+    // ── 游戏内时间系统 ────────────────────────────
+    // 每次区域切换 / 战斗结束 / 对话结束 +1 步
+    // 一天 = 8 步，时段：dawn(0-1) day(2-5) dusk(6) night(7)
+    this._worldTime = initialSave?.worldTime || { step: 0, day: 1 }
 
     // ── 叙事大纲系统 ─────────────────────────────
     // narrativeArc: 完整大纲 JSON（由 WorldAgent.generateNarrativeArc 生成）
@@ -815,6 +821,9 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
     }
     this._addEventLog(`进入了 ${zoneMeta.name}`)
 
+    // 区域切换推进时间 +1 步
+    this._tickTime(1)
+
     // 触发自动存档
     this._triggerSave()
 
@@ -1360,6 +1369,8 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
           playerState:      this._playerState,
           eventLog:         this._eventLog.slice(-10),
           narrativeContext: this._getNarrativeContext(),
+          timeContext:      this._getTimeContext(),
+          crossZoneContext: this._getCrossZoneContext(),
           apiKey:           this._apiKey,
         }),
         signal: controller.signal
@@ -1592,6 +1603,8 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
           npcMemories,
           activeQuests,
           narrativeContext: this._getNarrativeContext(),  // 注入叙事上下文
+          timeContext:      this._getTimeContext(),       // 注入时间上下文
+          crossZoneContext: this._getCrossZoneContext(),  // 注入跨区域事件
           apiKey:           this._apiKey,
         })
       })
@@ -1908,7 +1921,8 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       this._hideBattleTransitionOverlay()
     }
 
-    // ── 6. 重新进入世界 ───────────────────────────────
+    // ── 6. 推进时间 + 重新进入世界 ────────────────────────
+    this._tickTime(2)  // 战斗耗时较长，+2 步
     await this._relaunchWorld()
   }
 
@@ -1941,6 +1955,18 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       summary.hpAfter = this._playerState.hp
 
       this._addEventLog(`⚔ 战胜了 ${summary.enemyName}！+${summary.expGained}经验 +${summary.goldGained}金`)
+      // 战胜自动写入与其相关 NPC 的记忆
+      if (combatCtx.npcId) {
+        this._saveNpcMemory(combatCtx.npcId,
+          `${this._getTimeContext()} 在 ${this._getZoneMeta(this._currentZoneId)?.name||'未知区域'} 被玩家击败`,
+          'battle'
+        )
+      }
+      // 重要战斗胜利发布跨区域事件
+      this._emitCrossZoneEvent({
+        summary: `玩家在这里击败了 ${summary.enemyName}`,
+        severity: summary.levelUp ? 'major' : 'minor'
+      })
     } else if (outcome === 'lose') {
       this._playerState.hp = Math.max(1, Math.floor(this._playerState.maxHp * 0.3))
       summary.hpAfter = this._playerState.hp
@@ -2226,6 +2252,7 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
           worldState:  this._worldState,
           eventLog:    this._eventLog.slice(-50),   // 只保留最近 50 条
           currentZone: this._currentZoneId,
+          worldTime:   this._worldTime,
         })
       })
     } catch (e) {
@@ -2388,6 +2415,22 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
     }
 
     this._addEventLog(`完成了任务「${quest.title}」！`)
+    // 任务完成自动写入 NPC 记忆
+    if (quest.npcId) {
+      this._saveNpcMemory(quest.npcId,
+        `${this._getTimeContext()} 玩家完成了委托的任务「${quest.title}」`,
+        'quest'
+      )
+    }
+    // 重要任务完成发布跨区域事件
+    if (quest.relatedZones?.length) {
+      this._emitCrossZoneEvent({
+        summary: `任务「${quest.title}」已被完成`,
+        affectedZones: quest.relatedZones,
+        affectedNpcIds: quest.relatedNpcs || [],
+        severity: 'major'
+      })
+    }
     this._triggerSave()
 
     // 通知场景显示完成动画
@@ -2418,26 +2461,33 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
 
     if (playerLines.length === 0) return
 
-    // 生成一条记忆摘要
+    // 生成一条记忆摘要（含游戏内时间）
     const zoneName = this._getZoneMeta(this._currentZoneId)?.name || '未知区域'
-    const ts = new Date().toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-    const memory = `[${ts}·${zoneName}] 玩家说：「${playerLines[playerLines.length - 1]}」`
+    const tod = { dawn:'清晨', day:'白天', dusk:'黄昏', night:'深夜' }[this._getTimeOfDay()]
+    const memory = `[D${this._worldTime.day}·${tod}·${zoneName}] 玩家说：「${playerLines[playerLines.length - 1]}」`
 
-    this._saveNpcMemory(npc.id, memory)
+    this._saveNpcMemory(npc.id, memory, 'dialog')
+
+    // 对话结束推进时间
+    this._tickTime(1)
   }
 
   /**
-   * 保存单条 NPC 记忆
+   * 保存单条 NPC 记忆（支持记忆类型标记）
+   * @param {string} npcId
+   * @param {string} memory   - 记忆文本
+   * @param {string} [type]   - 'dialog'|‘battle'|'quest'|'gift'（默认 dialog）
    */
-  _saveNpcMemory(npcId, memory) {
+  _saveNpcMemory(npcId, memory, type = 'dialog') {
     if (!npcId || !memory) return
     if (!this._worldState.npcMemories) this._worldState.npcMemories = {}
 
     const memories = this._worldState.npcMemories[npcId] || []
-    memories.push(memory)
+    const tag = { dialog:'💬', battle:'⚔', quest:'📜', gift:'🎁', arrive:'🗺' }[type] || '💬'
+    memories.push(`${tag} ${memory}`)
 
-    // 最多保留 8 条记忆
-    if (memories.length > 8) memories.shift()
+    // 最多保留 12 条记忆（按类型各保留最新）
+    if (memories.length > 12) memories.shift()
     this._worldState.npcMemories[npcId] = memories
 
     this._triggerSave()
@@ -2448,6 +2498,96 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
    */
   getNpcMemories(npcId) {
     return this._worldState.npcMemories?.[npcId] || []
+  }
+
+  // ─────────────────────────────────────────────
+  // 跨区域关联事件
+  // ─────────────────────────────────────────────
+
+  /**
+   * 发布一个跨区域影响事件
+   * 当 A 区发生重要事件时调用，人物在 B 区会将其纳入上下文
+   * @param {object} event  { summary, affectedZones?, affectedNpcIds?, severity }
+   */
+  _emitCrossZoneEvent(event) {
+    if (!event?.summary) return
+    const entry = {
+      id:            `cze_${Date.now()}`,
+      summary:       event.summary.slice(0, 80),
+      affectedZones: event.affectedZones || [],
+      affectedNpcs:  event.affectedNpcIds || [],
+      severity:      event.severity || 'minor',    // 'minor'|'major'|'critical'
+      fromZone:      this._currentZoneId,
+      ts:            Date.now(),
+    }
+    if (!this._worldState.crossZoneEvents) this._worldState.crossZoneEvents = []
+    this._worldState.crossZoneEvents.push(entry)
+    // 只保留最近20条
+    if (this._worldState.crossZoneEvents.length > 20)
+      this._worldState.crossZoneEvents.shift()
+    this._triggerSave()
+  }
+
+  /**
+   * 获取影响当前区域的跨区域事件摘要（给 LLM 的上下文）
+   */
+  _getCrossZoneContext() {
+    const events = (this._worldState.crossZoneEvents || [])
+      .filter(e =>
+        e.affectedZones.length === 0 ||          // 影响全幀
+        e.affectedZones.includes(this._currentZoneId)
+      )
+      .slice(-5)  // 最近5条
+    if (events.length === 0) return null
+    return events.map(e =>
+      `[${e.severity === 'critical' ? '震动' : e.severity === 'major' ? '重大' : '小许'}] ${e.summary}（来自: ${e.fromZone}）`
+    ).join('\n')
+  }
+
+  // ─────────────────────────────────────────────
+  // 游戏内时间系统
+  // ─────────────────────────────────────────────
+
+  /**
+   * 推进游戏时间
+   * @param {number} steps - 推进步数（默认 1）
+   */
+  _tickTime(steps = 1) {
+    this._worldTime.step += steps
+    if (this._worldTime.step >= 8) {
+      this._worldTime.day  += Math.floor(this._worldTime.step / 8)
+      this._worldTime.step  = this._worldTime.step % 8
+    }
+  }
+
+  /**
+   * 获取当前时段
+   * @returns {'dawn'|'day'|'dusk'|'night'}
+   */
+  _getTimeOfDay() {
+    const s = this._worldTime.step
+    if (s <= 1)      return 'dawn'
+    if (s <= 5)      return 'day'
+    if (s === 6)     return 'dusk'
+    return 'night'
+  }
+
+  /**
+   * 获取时间上下文（为 NPC/事件生成提供）
+   */
+  _getTimeContext() {
+    const tod = this._getTimeOfDay()
+    const todLabel = { dawn:'清晨', day:'白天', dusk:'黄昏', night:'深夜' }[tod]
+    return `第 ${this._worldTime.day} 天·${todLabel}（游戏内时间）`
+  }
+
+  /**
+   * 判断 NPC 当前是否出现（小数 NPC 只在特定时段出现）
+   * npc.timeRestrict: null | 'dawn'|'day'|'dusk'|'night'
+   */
+  _isNpcAvailable(npc) {
+    if (!npc.timeRestrict) return true
+    return npc.timeRestrict === this._getTimeOfDay()
   }
 
   // ─────────────────────────────────────────────
@@ -2545,10 +2685,11 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
   // 获取当前存档快照（供外部读取）
   getSaveSnapshot() {
     return {
-      playerState: this._playerState,
-      worldState:  this._worldState,
-      eventLog:    this._eventLog,
-      currentZone: this._currentZoneId,
-    }
+    playerState: this._playerState,
+    worldState:  this._worldState,
+    eventLog:    this._eventLog,
+    currentZone: this._currentZoneId,
+    worldTime:   this._worldTime,
+  }
   }
 }

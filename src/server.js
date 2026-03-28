@@ -797,7 +797,7 @@ app.post(`${BASE}/api/world/zone`, async (req, res) => {
 // POST /mvp/api/world/zone-stream  区域内容流式生成（SSE）
 app.post(`${BASE}/api/world/zone-stream`, async (req, res) => {
   try {
-    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, narrativeContext, apiKey } = req.body
+    const { gameId, zoneId, zone, worldConfig, playerState, eventLog, narrativeContext, timeContext, crossZoneContext, apiKey } = req.body
     if (!zoneId || !worldConfig) return res.status(400).json({ error: '缺少 zoneId 或 worldConfig' })
 
     // 检查缓存
@@ -836,6 +836,8 @@ app.post(`${BASE}/api/world/zone-stream`, async (req, res) => {
       playerState: playerState || {},
       eventLog: eventLog || [],
       narrativeContext,
+      timeContext,
+      crossZoneContext,
       apiKey
     })) {
       res.write(chunk)
@@ -882,7 +884,7 @@ app.post(`${BASE}/api/world/npc-dialog`, async (req, res) => {
 // POST /mvp/api/world/npc-dialog-stream  NPC 对话 SSE 流式（含记忆 + 任务上下文）
 app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
   try {
-    const { worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey } = req.body
+    const { worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, timeContext, crossZoneContext, apiKey } = req.body
     if (!npc || !worldConfig || !apiKey) return res.status(400).json({ error: '缺少必要字段' })
 
     res.writeHead(200, {
@@ -893,7 +895,7 @@ app.post(`${BASE}/api/world/npc-dialog-stream`, async (req, res) => {
     })
 
     const { generateNpcDialogStream } = await import('./ai/WorldAgent.js')
-    for await (const chunk of generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, apiKey })) {
+    for await (const chunk of generateNpcDialogStream({ worldConfig, npc, playerState, dialogHistory, npcMemories, activeQuests, timeContext, crossZoneContext, apiKey })) {
       res.write(chunk)
     }
     res.end()

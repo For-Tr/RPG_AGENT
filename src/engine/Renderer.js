@@ -6,12 +6,14 @@
 
 export class Renderer {
   /**
-   * @param {object} world  - demo.world.json 内容
-   * @param {object} elements - DOM 元素引用
+   * @param {object} world       - demo.world.json 内容
+   * @param {object} elements    - DOM 元素引用
+   * @param {string} [worldTheme] - 世界主题（可选，影响立绘背景和氛围色调）
    */
-  constructor(world, elements) {
+  constructor(world, elements, worldTheme = '') {
     this.world = world
     this.el = elements
+    this.worldTheme = worldTheme  // 影响 SVG 立绘背景
 
     // 当前展示状态
     this._state = {
@@ -109,10 +111,10 @@ export class Renderer {
       slot.dataset.placeholder = ''
       slot.style.opacity = '1'
     } else {
-      // 没有素材时，生成 SVG 卡通头像作为背景
+      // 没有素材时，生成 SVG 卡通头像作为背景（根据 worldTheme 调氛围）
       const name = charConfig?.name || charId
       const color = charConfig?.color || '#7ecfff'
-      const svgUrl = this._generateAvatarSvg(name, color, expression)
+      const svgUrl = this._generateAvatarSvg(name, color, expression, this.worldTheme)
       slot.style.backgroundImage = `url("${svgUrl}")`
       slot.dataset.placeholder = ''
       slot.style.opacity = '1'
@@ -138,12 +140,26 @@ export class Renderer {
   /**
    * 生成 SVG 卡通半身像作为角色占位头像
    * 每个角色根据名字哈希拥有独特的发型、服装、脸型，表情随 expression 变化
-   * @param {string} name       - 角色名
-   * @param {string} color      - 角色主色（hex）
-   * @param {string} expression - 表情
+   * @param {string} name        - 角色名
+   * @param {string} color       - 角色主色（hex）
+   * @param {string} expression  - 表情
+   * @param {string} worldTheme  - 世界主题（影响背景渐变氛围）
    * @returns {string} data URL
    */
-  _generateAvatarSvg(name, color, expression = 'normal') {
+  _generateAvatarSvg(name, color, expression = 'normal', worldTheme = '') {
+    // 世界主题 → 背景渐变配色表
+    const THEME_BG = {
+      cyber:   ['#020c1a', '#041828', '#0a1a3a'],
+      fantasy: ['#12080a', '#1e0d12', '#2a1520'],
+      wuxia:   ['#06101a', '#0a1820', '#0d2030'],
+      scifi:   ['#020f08', '#041808', '#051e10'],
+      dark:    ['#060408', '#0c0810', '#100a18'],
+      horror:  ['#0a0303', '#160505', '#200808'],
+      romance: ['#1a0a14', '#241018', '#301520'],
+      mystery: ['#060810', '#0a0d18', '#0e1220'],
+    }
+    const themeKey = (worldTheme || '').toLowerCase().split(/[\s,/]/)[0]
+    const bgColors = THEME_BG[themeKey] || THEME_BG.dark
     // ── 颜色系统 ─────────────────────────────────────────────
     const hex = color.replace('#', '')
     const r = parseInt(hex.slice(0, 2), 16) || 126
@@ -309,6 +325,11 @@ export class Renderer {
 
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 420" width="200" height="420">
   <defs>
+    <linearGradient id="bgG${uid}" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%"   stop-color="${bgColors[0]}"/>
+      <stop offset="50%"  stop-color="${bgColors[1]}"/>
+      <stop offset="100%" stop-color="${bgColors[2]}"/>
+    </linearGradient>
     <radialGradient id="sG${uid}" cx="50%" cy="35%" r="65%">
       <stop offset="0%" stop-color="${skin}"/>
       <stop offset="100%" stop-color="${skinDark}"/>
@@ -329,6 +350,11 @@ export class Renderer {
       <feGaussianBlur stdDeviation="6"/>
     </filter>
   </defs>
+
+  <!-- 主题背景 -->
+  <rect x="0" y="0" width="200" height="420" fill="url(#bgG${uid})"/>
+  <!-- 主色氛围光 -->
+  <ellipse cx="100" cy="420" rx="100" ry="40" fill="${glow}" opacity="0.35"/>
 
   <!-- 脚底光晕 -->
   <ellipse cx="100" cy="415" rx="85" ry="22" fill="url(#gR${uid})"/>
@@ -467,15 +493,91 @@ export class Renderer {
     this._typewriterEffect(this.el.dialogText, dialogText)
   }
 
-  _typewriterEffect(el, text, speed = 30) {
+  /**
+   * 增强版打字机效果
+   * - 点击对话区 / 按 Space / Enter → 立即显示全文
+   * - 打字完成后显示光标闪烁
+   * - 段落淡入动画
+   * @param {HTMLElement} el
+   * @param {string} text
+   * @param {number} speed - 每字毫秒（默认 28ms）
+   */
+  _typewriterEffect(el, text, speed = 28) {
+    // 停止上一次打字机
+    this._stopTypewriter()
+
     el.textContent = ''
+    el.style.opacity = '0'
+    el.style.transition = 'opacity 0.15s ease'
+
+    // 淡入
+    requestAnimationFrame(() => {
+      el.style.opacity = '1'
+    })
+
     let i = 0
-    clearInterval(this._typeInterval)
+    let done = false
+
+    const finish = () => {
+      if (done) return
+      done = true
+      this._stopTypewriter()
+      el.textContent = text
+      this._showCursor(el)
+    }
+
+    // 打字机逐字输出
     this._typeInterval = setInterval(() => {
-      el.textContent += text[i]
-      i++
-      if (i >= text.length) clearInterval(this._typeInterval)
+      if (i < text.length) {
+        el.textContent += text[i]
+        i++
+      } else {
+        finish()
+      }
     }, speed)
+
+    // 记录 finish 函数以供跳过
+    this._typeFinishFn = finish
+  }
+
+  /** 立即完成当前打字机（用于跳过） */
+  skipTypewriter() {
+    if (this._typeFinishFn) {
+      this._typeFinishFn()
+      this._typeFinishFn = null
+    }
+  }
+
+  /** 显示光标闪烁 */
+  _showCursor(el) {
+    this._removeCursor()
+    const cursor = document.createElement('span')
+    cursor.className = 'typewriter-cursor'
+    cursor.textContent = '▌'
+    cursor.style.cssText = `
+      display: inline-block;
+      animation: cursor-blink 0.9s step-end infinite;
+      color: inherit;
+      opacity: 0.7;
+      margin-left: 1px;
+      font-size: 0.85em;
+    `
+    el.appendChild(cursor)
+    this._cursor = cursor
+  }
+
+  _removeCursor() {
+    if (this._cursor) {
+      try { this._cursor.remove() } catch {}
+      this._cursor = null
+    }
+  }
+
+  _stopTypewriter() {
+    if (this._typeInterval) {
+      clearInterval(this._typeInterval)
+      this._typeInterval = null
+    }
   }
 
   // ─────────────────────────────────────────────
