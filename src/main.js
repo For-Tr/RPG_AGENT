@@ -10,6 +10,7 @@
  */
 
 import { GameController } from './engine/GameController.js'
+import { InkFlowEditor } from './engine/InkFlowEditor.js'
 import {
   getUser, isLoggedIn, getToken,
   login, logout, verifySession
@@ -48,8 +49,33 @@ const worldTitleBar     = document.getElementById('world-title-bar')
 const worldStatusBar    = document.getElementById('world-status-bar')
 const panelVn           = document.getElementById('panel-vn')
 const panelWorld        = document.getElementById('panel-world')
+const panelMarket       = document.getElementById('panel-market')
+const panelEditor       = document.getElementById('panel-editor')
 const tabVn             = document.getElementById('tab-vn')
 const tabWorld          = document.getElementById('tab-world')
+const tabMarket         = document.getElementById('tab-market')
+const tabEditor         = document.getElementById('tab-editor')
+
+// 内容市场
+const marketListEl      = document.getElementById('market-list')
+const marketCountEl     = document.getElementById('market-count')
+
+// Ink 编辑器
+const inkFlowchartEl    = document.getElementById('ink-flowchart')
+const inkPreviewCodeEl  = document.getElementById('ink-preview-code')
+const editorPropsEl     = document.getElementById('editor-props')
+const editorStorySelect = document.getElementById('editor-story-select')
+const btnEditorNewNode  = document.getElementById('btn-editor-new-node')
+const btnEditorExport   = document.getElementById('btn-editor-export')
+const btnEditorImport   = document.getElementById('btn-editor-import')
+const btnEditorCopy     = document.getElementById('btn-editor-copy')
+const propNodeType      = document.getElementById('prop-node-type')
+const propNodeContent   = document.getElementById('prop-node-content')
+const propNodeSpeaker   = document.getElementById('prop-node-speaker')
+const propNodeChoices   = document.getElementById('prop-node-choices')
+const propChoiceGroup   = document.getElementById('prop-choice-group')
+const btnPropSave       = document.getElementById('btn-prop-save')
+const btnPropDelete     = document.getElementById('btn-prop-delete')
 
 // 用户栏
 const userBarGuest  = document.getElementById('user-bar-guest')
@@ -744,23 +770,36 @@ function truncate(str, maxLen) {
 
 let _currentMode = 'vn'
 
-tabVn?.addEventListener('click', () => switchMode('vn'))
-tabWorld?.addEventListener('click', () => switchMode('world'))
+tabVn?.addEventListener('click',     () => switchMode('vn'))
+tabWorld?.addEventListener('click',  () => switchMode('world'))
+tabMarket?.addEventListener('click', () => switchMode('market'))
+tabEditor?.addEventListener('click', () => switchMode('editor'))
 
 function switchMode(mode) {
   _currentMode = mode
 
+  const allPanels = [panelVn, panelWorld, panelMarket, panelEditor]
+  const allTabs   = [tabVn, tabWorld, tabMarket, tabEditor]
+
+  allPanels.forEach(p => p?.classList.add('hidden'))
+  allTabs.forEach(t => t?.classList.remove('active'))
+
   if (mode === 'vn') {
     panelVn?.classList.remove('hidden')
-    panelWorld?.classList.add('hidden')
     tabVn?.classList.add('active')
-    tabWorld?.classList.remove('active')
-  } else {
-    panelVn?.classList.add('hidden')
+  } else if (mode === 'world') {
     panelWorld?.classList.remove('hidden')
-    tabVn?.classList.remove('active')
     tabWorld?.classList.add('active')
     loadWorldList()
+  } else if (mode === 'market') {
+    panelMarket?.classList.remove('hidden')
+    tabMarket?.classList.add('active')
+    loadMarketList()
+  } else if (mode === 'editor') {
+    panelEditor?.classList.remove('hidden')
+    tabEditor?.classList.add('active')
+    initEditorIfNeeded()
+    populateEditorStorySelect()
   }
 }
 
@@ -1037,6 +1076,329 @@ function returnFromWorld() {
 btnWorldBack?.addEventListener('click', () => {
   returnFromWorld()
 })
+
+// ─────────────────────────────────────────────────────────
+// 内容市场
+// ─────────────────────────────────────────────────────────
+
+let _marketFilter   = 'all'   // 'all' | 'story' | 'world'
+let _marketItems    = []      // 缓存完整列表
+
+// 初始化筛选按钮
+document.querySelectorAll('.market-filter').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.market-filter').forEach(b => b.classList.remove('active'))
+    btn.classList.add('active')
+    _marketFilter = btn.dataset.filter
+    renderMarketList(_marketItems)
+  })
+})
+
+async function loadMarketList() {
+  if (!marketListEl) return
+  marketListEl.innerHTML = '<div class="story-loading">加载中…</div>'
+
+  try {
+    const headers = {}
+    if (isLoggedIn()) headers['Authorization'] = `Bearer ${getToken()}`
+    const res = await fetch(`${API_BASE}/api/market/list`, { headers })
+    if (!res.ok) throw new Error('接口异常')
+    _marketItems = await res.json()
+    renderMarketList(_marketItems)
+  } catch (e) {
+    marketListEl.innerHTML = `<div class="story-empty">加载失败: ${e.message}</div>`
+  }
+}
+
+function renderMarketList(items) {
+  if (!marketListEl) return
+
+  const filtered = _marketFilter === 'all'
+    ? items
+    : items.filter(i => i.type === _marketFilter)
+
+  if (marketCountEl) marketCountEl.textContent = `${filtered.length} 个内容`
+
+  if (filtered.length === 0) {
+    marketListEl.innerHTML = '<div class="story-empty">暂无内容</div>'
+    return
+  }
+
+  marketListEl.innerHTML = ''
+  for (const item of filtered) {
+    marketListEl.appendChild(createMarketCard(item))
+  }
+}
+
+function createMarketCard(item) {
+  const card = document.createElement('div')
+  card.className = 'story-card'
+
+  const typeIcon  = item.type === 'story' ? '📖' : '🌍'
+  const typeLabel = item.type === 'story' ? '故事' : '世界'
+  const isFork    = !!(item.meta?.forkedFrom || item.worldConfig?.forkedFrom)
+
+  card.innerHTML = `
+    <span class="story-card-badge">${typeIcon} ${typeLabel}</span>
+    ${isFork ? '<span class="market-badge-fork">fork</span>' : ''}
+    <div class="story-card-title">${escapeHtml(item.title)}</div>
+    <div class="story-card-desc">${escapeHtml(item.description || '暂无简介')}</div>
+    ${item.author ? `<div class="story-card-author">by ${escapeHtml(item.author)}</div>` : ''}
+    <div class="market-card-actions">
+      <button class="btn-market-action" data-action="play" title="游玩">▶ 游玩</button>
+      <button class="btn-market-action" data-action="export" title="导出包">⬇ 导出</button>
+      ${isLoggedIn() && item.canFork ? `<button class="btn-market-action fork" data-action="fork" title="Fork 到我的库">⑂ Fork</button>` : ''}
+    </div>
+  `
+
+  // 游玩
+  card.querySelector('[data-action="play"]')?.addEventListener('click', (e) => {
+    e.stopPropagation()
+    if (item.type === 'story') {
+      switchMode('vn')
+      playVipStory(item.slug, item.title, true)
+    } else {
+      switchMode('world')
+      playWorldGame(item.slug, item.title)
+    }
+  })
+
+  // 导出包
+  card.querySelector('[data-action="export"]')?.addEventListener('click', async (e) => {
+    e.stopPropagation()
+    try {
+      const url = item.type === 'story'
+        ? `${API_BASE}/api/market/export/story/${encodeURIComponent(item.slug)}`
+        : `${API_BASE}/api/market/export/world/${encodeURIComponent(item.slug)}`
+      const headers = {}
+      if (isLoggedIn()) headers['Authorization'] = `Bearer ${getToken()}`
+      const res = await fetch(url, { headers })
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || '导出失败')
+      const data = await res.json()
+
+      // 触发浏览器下载
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const a    = document.createElement('a')
+      a.href     = URL.createObjectURL(blob)
+      a.download = `${item.slug}.${item.type === 'story' ? 'story' : 'world'}.json`
+      a.click()
+      URL.revokeObjectURL(a.href)
+      showToast(`✅ 已导出《${item.title}》`)
+    } catch (err) {
+      showToast(`❌ ${err.message}`)
+    }
+  })
+
+  // Fork
+  card.querySelector('[data-action="fork"]')?.addEventListener('click', async (e) => {
+    e.stopPropagation()
+    if (!isLoggedIn()) { openAuthModal(); return }
+    try {
+      const url = item.type === 'story'
+        ? `${API_BASE}/api/market/fork/story`
+        : `${API_BASE}/api/market/fork/world`
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${getToken()}`
+        },
+        body: JSON.stringify({ sourceSlug: item.slug })
+      })
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Fork 失败')
+      const data = await res.json()
+      if (data.alreadyForked) {
+        showToast('已经 Fork 过了，可在故事库/世界中找到')
+      } else {
+        showToast(`✅ Fork 成功！已添加到你的${item.type === 'story' ? '故事库' : '世界'}`)
+      }
+      // 刷新列表
+      if (item.type === 'story') loadStoryList()
+      else loadWorldList()
+    } catch (err) {
+      showToast(`❌ ${err.message}`)
+    }
+  })
+
+  return card
+}
+
+// ─────────────────────────────────────────────────────────
+// Ink 脚本编辑器
+// ─────────────────────────────────────────────────────────
+
+let _inkEditor = null   // InkFlowEditor 实例
+
+function initEditorIfNeeded() {
+  if (_inkEditor) return   // 已初始化
+
+  if (!inkFlowchartEl || !inkPreviewCodeEl) return
+
+  // 清空占位内容
+  inkFlowchartEl.innerHTML = ''
+
+  _inkEditor = new InkFlowEditor({
+    container:        inkFlowchartEl,
+    inkPreviewEl:     inkPreviewCodeEl,
+    onScriptChange:   (_script) => {
+      // 预览已在 InkFlowEditor 内部更新，无需额外处理
+    }
+  })
+
+  // 节点选中 → 显示属性面板
+  _inkEditor.onNodeSelect = (node) => {
+    if (!node) {
+      editorPropsEl?.classList.add('hidden')
+      return
+    }
+    editorPropsEl?.classList.remove('hidden')
+    if (propNodeType)      propNodeType.value    = node.type    || 'dialog'
+    if (propNodeContent)   propNodeContent.value  = node.content || ''
+    if (propNodeSpeaker)   propNodeSpeaker.value  = node.speaker || ''
+    if (propNodeChoices)   propNodeChoices.value  = (node.choices || []).join('\n')
+    updateChoiceGroupVisibility()
+  }
+
+  // 节点类型变化
+  propNodeType?.addEventListener('change', updateChoiceGroupVisibility)
+
+  // 保存节点
+  btnPropSave?.addEventListener('click', () => {
+    const node = _inkEditor.getSelectedNode()
+    if (!node) return
+    const choices = (propNodeChoices?.value || '')
+      .split('\n')
+      .map(s => s.trim())
+      .filter(Boolean)
+    _inkEditor.updateNode(node.id, {
+      type:    propNodeType?.value    || 'dialog',
+      content: propNodeContent?.value || '',
+      speaker: propNodeSpeaker?.value || '',
+      choices
+    })
+    showToast('节点已保存 ✓')
+  })
+
+  // 删除节点
+  btnPropDelete?.addEventListener('click', () => {
+    const node = _inkEditor.getSelectedNode()
+    if (!node) return
+    _inkEditor.deleteNode(node.id)
+    editorPropsEl?.classList.add('hidden')
+    showToast('节点已删除')
+  })
+
+  // 新建节点
+  btnEditorNewNode?.addEventListener('click', () => {
+    const id = _inkEditor.addNode({ type: 'dialog', content: '新节点', x: 100, y: 80 })
+    // 自动选中新节点
+    _inkEditor._selectNode(id)
+    showToast('已添加节点')
+  })
+
+  // 导出 Ink 脚本
+  btnEditorExport?.addEventListener('click', () => {
+    const script = _inkEditor.toInkScript()
+    const blob   = new Blob([script], { type: 'text/plain' })
+    const a      = document.createElement('a')
+    a.href       = URL.createObjectURL(blob)
+    a.download   = 'story.ink'
+    a.click()
+    URL.revokeObjectURL(a.href)
+    showToast('Ink 脚本已导出 ⬇')
+  })
+
+  // 导入 Ink 脚本
+  btnEditorImport?.addEventListener('click', () => {
+    const input = document.createElement('input')
+    input.type  = 'file'
+    input.accept = '.ink,.txt'
+    input.addEventListener('change', (e) => {
+      const file = e.target.files?.[0]
+      if (!file) return
+      const reader = new FileReader()
+      reader.onload = (ev) => {
+        const text = ev.target?.result || ''
+        _inkEditor.importFromInkScript(text)
+        showToast(`已导入《${file.name}》`)
+      }
+      reader.readAsText(file)
+    })
+    input.click()
+  })
+
+  // 复制脚本
+  btnEditorCopy?.addEventListener('click', async () => {
+    try {
+      await navigator.clipboard.writeText(_inkEditor.toInkScript())
+      showToast('已复制到剪贴板 ✓')
+    } catch {
+      showToast('复制失败（请手动选取）')
+    }
+  })
+
+  // 故事选择器：加载 checkpoints 并导入
+  editorStorySelect?.addEventListener('change', async (e) => {
+    const slug = e.target.value
+    if (!slug) { _inkEditor.clear(); return }
+
+    try {
+      const headers = isLoggedIn() ? { 'Authorization': `Bearer ${getToken()}` } : {}
+      const res = await fetch(`${API_BASE}/api/vip/stories/${encodeURIComponent(slug)}`, { headers })
+      if (!res.ok) throw new Error('加载失败')
+      const data = await res.json()
+
+      if (data.inkScript) {
+        _inkEditor.importFromInkScript(data.inkScript)
+        showToast(`已加载《${data.title || slug}》的脚本`)
+      } else {
+        showToast('该故事暂无 Ink 脚本')
+        _inkEditor.clear()
+      }
+    } catch (err) {
+      showToast(`❌ ${err.message}`)
+    }
+  })
+}
+
+function updateChoiceGroupVisibility() {
+  if (!propChoiceGroup || !propNodeType) return
+  if (propNodeType.value === 'choice') {
+    propChoiceGroup.classList.remove('hidden')
+  } else {
+    propChoiceGroup.classList.add('hidden')
+  }
+}
+
+/**
+ * 填充编辑器的故事选择下拉框（VIP 故事列表）
+ */
+async function populateEditorStorySelect() {
+  if (!editorStorySelect) return
+  if (!isLoggedIn()) {
+    // 保留第一个空白选项，不请求接口
+    editorStorySelect.innerHTML = '<option value="">── 请先登录 ──</option>'
+    return
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}/api/stories`, {
+      headers: { 'Authorization': `Bearer ${getToken()}` }
+    })
+    if (!res.ok) throw new Error('列表加载失败')
+    const list = await res.json()
+
+    editorStorySelect.innerHTML = '<option value="">── 选择故事 ──</option>'
+    for (const s of list) {
+      const opt = document.createElement('option')
+      opt.value       = s.slug
+      opt.textContent = s.title
+      editorStorySelect.appendChild(opt)
+    }
+  } catch (e) {
+    editorStorySelect.innerHTML = '<option value="">加载失败</option>'
+  }
+}
 
 // ─────────────────────────────────────────────────────────
 // 初始化

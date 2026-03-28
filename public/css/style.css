@@ -1207,3 +1207,301 @@ html, body {
   0%   { background-position: 200% 0; }
   100% { background-position: -200% 0; }
 }
+
+/* ─────────────────────────────────────────
+   打字机光标动画
+───────────────────────────────────────── */
+
+@keyframes cursor-blink {
+  0%, 100% { opacity: 1; }
+  50%       { opacity: 0; }
+}
+
+.typewriter-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: var(--accent, #7ecfff);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  animation: cursor-blink 0.8s ease-in-out infinite;
+}
+
+/* ─────────────────────────────────────────
+   内容市场
+───────────────────────────────────────── */
+
+.market-filter-bar {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+}
+
+.market-filter {
+  background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.12);
+  color: rgba(200,220,255,0.7);
+  border-radius: 20px;
+  padding: 0.3rem 0.9rem;
+  font-size: 0.78rem;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.market-filter:hover {
+  background: rgba(80,130,255,0.15);
+  border-color: rgba(126,207,255,0.35);
+  color: var(--accent);
+}
+
+.market-filter.active {
+  background: rgba(60,110,230,0.25);
+  border-color: rgba(126,207,255,0.5);
+  color: var(--accent);
+}
+
+/* 市场卡片额外操作区 */
+.market-card-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.6rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid rgba(255,255,255,0.07);
+}
+
+.btn-market-action {
+  flex: 1;
+  background: rgba(40,70,140,0.4);
+  border: 1px solid rgba(100,150,255,0.25);
+  color: rgba(180,210,255,0.85);
+  border-radius: 6px;
+  padding: 0.35rem 0;
+  font-size: 0.72rem;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: all 0.15s;
+  text-align: center;
+}
+
+.btn-market-action:hover {
+  background: rgba(60,100,210,0.55);
+  border-color: rgba(126,207,255,0.45);
+  color: var(--accent);
+}
+
+.btn-market-action.fork {
+  border-color: rgba(200,150,255,0.3);
+  color: rgba(200,170,255,0.85);
+}
+
+.btn-market-action.fork:hover {
+  background: rgba(100,50,200,0.4);
+  border-color: rgba(180,130,255,0.55);
+  color: #d0aaff;
+}
+
+.market-badge-fork {
+  display: inline-block;
+  font-size: 0.62rem;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(140,80,220,0.25);
+  border: 1px solid rgba(160,100,255,0.3);
+  color: #c8a0ff;
+  margin-left: 6px;
+  vertical-align: middle;
+  font-family: var(--font-ui);
+}
+
+/* ─────────────────────────────────────────
+   Ink 脚本编辑器
+───────────────────────────────────────── */
+
+.editor-container {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  height: 480px;
+  border: 1px solid rgba(100,150,255,0.2);
+  border-radius: 10px;
+  overflow: hidden;
+  background: rgba(5,8,20,0.6);
+  margin-bottom: 0.8rem;
+}
+
+.editor-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.8rem;
+  background: rgba(10,15,35,0.95);
+  border-bottom: 1px solid rgba(80,120,255,0.2);
+  flex-shrink: 0;
+}
+
+.editor-title {
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  color: #a0c0ff;
+  font-weight: 600;
+  margin-right: auto;
+}
+
+.editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.editor-select {
+  background: rgba(20,30,60,0.9);
+  border: 1px solid rgba(80,120,255,0.3);
+  color: #c0d8ff;
+  border-radius: 6px;
+  padding: 0.28rem 0.6rem;
+  font-size: 0.75rem;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  max-width: 160px;
+}
+
+.editor-select:focus { outline: none; border-color: rgba(126,207,255,0.5); }
+
+.btn-editor-tool {
+  background: rgba(30,50,100,0.6);
+  border: 1px solid rgba(80,130,255,0.3);
+  color: rgba(180,210,255,0.85);
+  border-radius: 6px;
+  padding: 0.28rem 0.7rem;
+  font-size: 0.75rem;
+  font-family: var(--font-ui);
+  cursor: pointer;
+  transition: all 0.15s;
+  white-space: nowrap;
+}
+
+.btn-editor-tool:hover {
+  background: rgba(60,100,200,0.5);
+  border-color: rgba(126,207,255,0.5);
+  color: var(--accent);
+}
+
+/* 流程图画布 */
+.ink-flowchart {
+  flex: 1;
+  position: relative;
+  overflow: hidden;
+  min-height: 0;
+  background-image: radial-gradient(circle, rgba(100,150,255,0.1) 1px, transparent 1px);
+  background-size: 28px 28px;
+  cursor: grab;
+}
+
+.ink-flowchart:active { cursor: grabbing; }
+
+.ink-flowchart-empty {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  font-size: 0.82rem;
+  color: rgba(150,180,255,0.35);
+  pointer-events: none;
+  text-align: center;
+  padding: 1rem;
+}
+
+/* 右侧属性面板 */
+.editor-props {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 220px;
+  background: rgba(8,12,28,0.96);
+  border-left: 1px solid rgba(80,120,255,0.2);
+  padding: 0.8rem;
+  overflow-y: auto;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100,150,255,0.15) transparent;
+}
+
+.editor-props.hidden { display: none; }
+
+.editor-props-title {
+  font-family: var(--font-ui);
+  font-size: 0.78rem;
+  color: #8ab0e0;
+  font-weight: 600;
+  margin-bottom: 0.2rem;
+}
+
+.editor-props .form-group {
+  margin-bottom: 0.5rem;
+}
+
+.editor-props .form-group label {
+  font-size: 0.7rem;
+  margin-bottom: 0.2rem;
+}
+
+.editor-props textarea,
+.editor-props input,
+.editor-props select {
+  font-size: 0.75rem;
+  padding: 0.3rem 0.5rem;
+}
+
+.editor-props-actions {
+  margin-top: auto;
+  padding-top: 0.4rem;
+}
+
+/* Ink 脚本预览 */
+.editor-ink-preview {
+  border: 1px solid rgba(80,120,255,0.15);
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(5,8,20,0.5);
+}
+
+.editor-ink-preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.4rem 0.8rem;
+  background: rgba(10,15,35,0.9);
+  border-bottom: 1px solid rgba(80,120,255,0.12);
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  color: #7090c0;
+}
+
+.ink-preview-code {
+  padding: 0.8rem;
+  font-family: 'Fira Code', 'Cascadia Code', 'Consolas', monospace;
+  font-size: 0.72rem;
+  color: #90b8e0;
+  line-height: 1.6;
+  max-height: 200px;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  word-break: break-all;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100,150,255,0.15) transparent;
+}
+
+/* 编辑器故事下拉 */
+#editor-story-select option {
+  background: #0d1428;
+  color: #c0d8ff;
+}

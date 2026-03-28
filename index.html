@@ -61,6 +61,8 @@
       <div class="mode-tabs" id="mode-tabs">
         <button class="mode-tab active" id="tab-vn" data-mode="vn">📖 视觉小说</button>
         <button class="mode-tab" id="tab-world" data-mode="world">🌍 开放世界</button>
+        <button class="mode-tab" id="tab-market" data-mode="market">🛒 内容市场</button>
+        <button class="mode-tab" id="tab-editor" data-mode="editor">✏️ 脚本编辑器</button>
       </div>
 
       <!-- ── 视觉小说模式 ──────────────────────── -->
@@ -126,6 +128,88 @@
             </div>
             <div id="world-create-status" class="generate-status hidden"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- ── 内容市场面板 ──────────────────────── -->
+      <div id="panel-market" class="mode-panel hidden">
+        <div class="library-section">
+          <div class="library-header">
+            <span class="library-title">🛒 内容市场</span>
+            <span id="market-count" class="library-count"></span>
+          </div>
+          <div class="market-filter-bar">
+            <button class="market-filter active" data-filter="all">全部</button>
+            <button class="market-filter" data-filter="story">📖 故事</button>
+            <button class="market-filter" data-filter="world">🌍 世界</button>
+          </div>
+          <div id="market-list" class="story-list">
+            <div class="story-loading">加载中…</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- ── Ink 脚本可视化编辑器面板 ─────────── -->
+      <div id="panel-editor" class="mode-panel hidden">
+        <div class="editor-container">
+          <div class="editor-toolbar">
+            <span class="editor-title">✏️ Ink 脚本编辑器</span>
+            <div class="editor-actions">
+              <select id="editor-story-select" class="editor-select">
+                <option value="">── 选择故事 ──</option>
+              </select>
+              <button id="btn-editor-new-node" class="btn-editor-tool" title="新建节点">＋ 节点</button>
+              <button id="btn-editor-export" class="btn-editor-tool" title="导出 Ink 脚本">⬇ 导出</button>
+              <button id="btn-editor-import" class="btn-editor-tool" title="导入 Ink 脚本">⬆ 导入</button>
+            </div>
+          </div>
+
+          <!-- 流程图画布 -->
+          <div id="ink-flowchart" class="ink-flowchart">
+            <div class="ink-flowchart-empty">
+              选择一个故事，或点击「+ 节点」开始创建 Ink 脚本
+            </div>
+          </div>
+
+          <!-- 右侧属性面板 -->
+          <div id="editor-props" class="editor-props hidden">
+            <div class="editor-props-title">节点属性</div>
+            <div class="form-group">
+              <label>节点类型</label>
+              <select id="prop-node-type">
+                <option value="dialog">💬 台词</option>
+                <option value="choice">🔀 选择</option>
+                <option value="battle">⚔ 战斗</option>
+                <option value="zone">🗺 区域</option>
+                <option value="end">🏁 结束</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label>内容</label>
+              <textarea id="prop-node-content" rows="4" placeholder="台词内容 / 选项文本…"></textarea>
+            </div>
+            <div class="form-group">
+              <label>说话人（角色 ID）</label>
+              <input type="text" id="prop-node-speaker" placeholder="角色 id（留空=旁白）" />
+            </div>
+            <div class="form-group" id="prop-choice-group">
+              <label>选项列表（每行一个）</label>
+              <textarea id="prop-node-choices" rows="3" placeholder="选项A&#10;选项B&#10;选项C"></textarea>
+            </div>
+            <div class="editor-props-actions">
+              <button id="btn-prop-save" class="btn btn-primary" style="width:100%;margin-top:8px">保存节点</button>
+              <button id="btn-prop-delete" class="btn" style="width:100%;margin-top:6px;color:#f77">删除节点</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- 底部 Ink 预览 -->
+        <div class="editor-ink-preview">
+          <div class="editor-ink-preview-header">
+            <span>📄 Ink 脚本预览</span>
+            <button id="btn-editor-copy" class="btn-editor-tool" style="font-size:0.75rem">复制</button>
+          </div>
+          <pre id="ink-preview-code" class="ink-preview-code">// 选择故事或创建节点后在此预览 Ink 脚本</pre>
         </div>
       </div>
 

@@ -1140,6 +1140,245 @@ app.post(`${BASE}/api/world/save`, requireAuth, (req, res) => {
   }
 })
 
+// ══════════════════════════════════════════════════════════
+// GM Agent API
+// ══════════════════════════════════════════════════════════
+
+// POST /mvp/api/world/gm-tick  GM 决策接口（由 GMAgent 客户端调用）
+app.post(`${BASE}/api/world/gm-tick`, async (req, res) => {
+  try {
+    const {
+      apiKey, worldConfig, playerState, eventLog,
+      currentZoneId, worldState, narrativeContext,
+      timeContext, recentHookTypes, _forceHookType
+    } = req.body
+
+    if (!apiKey)   return res.status(400).json({ error: '缺少 apiKey' })
+    if (!worldConfig) return res.status(400).json({ error: '缺少 worldConfig' })
+
+    const { generateGMHook } = await import('./ai/GMAgent.js')
+    const hook = await generateGMHook({
+      worldConfig, playerState, eventLog,
+      currentZoneId, worldState, narrativeContext,
+      timeContext, recentHookTypes,
+      apiKey, _forceHookType
+    })
+
+    res.json({ hook })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// ══════════════════════════════════════════════════════════
+// 内容市场 API —— .ink + .world.json 打包 / fork / 导出
+// ══════════════════════════════════════════════════════════
+
+// GET /mvp/api/market/list  内容市场列表（公开故事 + 公开世界）
+app.get(`${BASE}/api/market/list`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+
+    // 公开 VIP 故事
+    const stories = storyDb.listPublic().map(s => {
+      const world = JSON.parse(s.world_json)
+      return {
+        id:          s.id,
+        type:        'story',
+        slug:        s.slug,
+        title:       s.title,
+        description: world.meta?.description || '',
+        author:      s.username,
+        userId:      s.user_id,
+        createdAt:   s.created_at * 1000,
+        isOwn:       currentUser?.id === s.user_id,
+        canFork:     true
+      }
+    })
+
+    // 公开开放世界
+    const worlds = worldGameDb.listPublic().map(g => {
+      const wc = JSON.parse(g.world_config || '{}')
+      return {
+        id:          g.id,
+        type:        'world',
+        slug:        g.slug,
+        title:       g.title,
+        description: wc.description || g.genre,
+        genre:       g.genre,
+        author:      g.username,
+        userId:      g.user_id,
+        createdAt:   g.created_at * 1000,
+        isOwn:       currentUser?.id === g.user_id,
+        canFork:     true
+      }
+    })
+
+    const list = [...stories, ...worlds].sort((a, b) => b.createdAt - a.createdAt)
+    res.json(list)
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/market/export/story/:slug  导出故事包（.ink + .world.json 打包）
+// 游客可访问（公开故事）；已登录用户可访问自己的私有故事
+app.get(`${BASE}/api/market/export/story/:slug`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+    const story       = storyDb.findBySlug(req.params.slug)
+    if (!story) return res.status(404).json({ error: '故事不存在' })
+
+    // 权限：公开或自己的
+    if (story.is_public !== 1 && (!currentUser || story.user_id !== currentUser.id)) {
+      return res.status(403).json({ error: '无权访问' })
+    }
+
+    // 取最新章节
+    const latestChapter = chapterDb.getLatestChapter(story.id)
+    const inkScript     = latestChapter?.full_script  || story.ink_script
+    const inkJson       = latestChapter?.full_ink_json || story.ink_json
+
+    // 返回打包数据（前端可下载或 fork）
+    res.json({
+      slug:        story.slug,
+      title:       story.title,
+      exportedAt:  Date.now(),
+      format:      'rpgmaker-story-v1',
+      worldJson:   JSON.parse(story.world_json),
+      inkScript,
+      inkJson:     JSON.parse(inkJson),
+      meta: {
+        originalAuthor: story.username || 'unknown',
+        originalSlug:   story.slug,
+        forkable:       story.is_public === 1
+      }
+    })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// GET /mvp/api/market/export/world/:slug  导出世界包（.world.json + 区域配置）
+app.get(`${BASE}/api/market/export/world/:slug`, (req, res) => {
+  try {
+    const currentUser = extractUser(req)
+    const game        = worldGameDb.findBySlug(req.params.slug)
+    if (!game) return res.status(404).json({ error: '世界不存在' })
+
+    if (game.is_public !== 1 && (!currentUser || game.user_id !== currentUser.id)) {
+      return res.status(403).json({ error: '无权访问' })
+    }
+
+    // 区域缓存（地图数据）
+    const zoneCaches = worldGameDb.listZoneCaches(game.id)
+      .reduce((acc, r) => { acc[r.zone_id] = JSON.parse(r.zone_data); return acc }, {})
+
+    res.json({
+      slug:        game.slug,
+      title:       game.title,
+      exportedAt:  Date.now(),
+      format:      'rpgmaker-world-v1',
+      worldConfig: JSON.parse(game.world_config),
+      zoneCaches,
+      meta: {
+        originalAuthor: game.username || 'unknown',
+        originalSlug:   game.slug,
+        genre:          game.genre,
+        forkable:       game.is_public === 1
+      }
+    })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/market/fork/story  Fork 一个公开故事（基于他人故事创建自己的副本）
+app.post(`${BASE}/api/market/fork/story`, requireAuth, async (req, res) => {
+  try {
+    const { sourceSlug } = req.body
+    if (!sourceSlug) return res.status(400).json({ error: '缺少 sourceSlug' })
+
+    const source = storyDb.findBySlug(sourceSlug)
+    if (!source)            return res.status(404).json({ error: '源故事不存在' })
+    if (source.is_public !== 1) return res.status(403).json({ error: '源故事未公开，无法 fork' })
+
+    const userId = req.user.id
+
+    // 取最新版本
+    const latestChapter = chapterDb.getLatestChapter(source.id)
+    const inkScript     = latestChapter?.full_script  || source.ink_script
+    const inkJson       = latestChapter?.full_ink_json || source.ink_json
+
+    // 生成新 slug（fork_前缀 + 源slug + 时间戳）
+    const newSlug = `fork_${sourceSlug.slice(0, 20)}_${Date.now()}`
+
+    // 修改 world_json：注明 fork 来源
+    const worldJson     = JSON.parse(source.world_json)
+    worldJson.meta      = worldJson.meta || {}
+    worldJson.meta.forkedFrom        = sourceSlug
+    worldJson.meta.forkedFromAuthor  = source.username || 'unknown'
+    worldJson.meta.title             = `[fork] ${worldJson.meta.title || source.title}`
+
+    // 检查是否已经 fork 过相同故事
+    const existingFork = storyDb.findByUserIdAndSlug(userId, newSlug)
+    if (existingFork) return res.json({ slug: newSlug, storyId: existingFork.id, alreadyForked: true })
+
+    const storyId = storyDb.create({
+      userId,
+      slug:      newSlug,
+      title:     worldJson.meta.title,
+      worldJson,
+      inkScript,
+      inkJson: typeof inkJson === 'string' ? inkJson : JSON.stringify(inkJson)
+    })
+
+    res.json({ slug: newSlug, storyId, forkedFrom: sourceSlug })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
+// POST /mvp/api/market/fork/world  Fork 一个公开世界
+app.post(`${BASE}/api/market/fork/world`, requireAuth, async (req, res) => {
+  try {
+    const { sourceSlug } = req.body
+    if (!sourceSlug) return res.status(400).json({ error: '缺少 sourceSlug' })
+
+    const source = worldGameDb.findBySlug(sourceSlug)
+    if (!source)            return res.status(404).json({ error: '源世界不存在' })
+    if (source.is_public !== 1) return res.status(403).json({ error: '源世界未公开，无法 fork' })
+
+    const userId = req.user.id
+
+    const worldConfig     = JSON.parse(source.world_config)
+    worldConfig.forkedFrom       = sourceSlug
+    worldConfig.forkedFromAuthor = source.username || 'unknown'
+    const newTitle = `[fork] ${source.title}`
+    const newSlug  = `fork_${sourceSlug.slice(0, 18)}_${Date.now()}`
+
+    const gameId = worldGameDb.create({
+      userId,
+      slug:        newSlug,
+      title:       newTitle,
+      genre:       source.genre,
+      worldConfig
+    })
+
+    // 复制区域缓存（加速启动）
+    const zoneCaches = worldGameDb.listZoneCaches(source.id)
+    for (const zc of zoneCaches) {
+      try {
+        worldGameDb.setZoneCache(gameId, zc.zone_id, JSON.parse(zc.zone_data))
+      } catch {}
+    }
+
+    res.json({ slug: newSlug, gameId, forkedFrom: sourceSlug })
+  } catch (e) {
+    res.status(500).json({ error: e.message })
+  }
+})
+
 // POST /mvp/api/world/publish/:slug  公开游戏
 app.post(`${BASE}/api/world/publish/:slug`, requireAuth, (req, res) => {
   try {

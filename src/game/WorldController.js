@@ -18,6 +18,7 @@
 
 import { createWorldScene } from './scenes/WorldScene.js'
 import { GameLauncher } from './GameLauncher.js'
+import { GMAgent } from '../ai/GMAgent.js'
 
 const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
 
@@ -111,6 +112,15 @@ export class WorldController {
     this._retryCount = 0
     this._maxRetries = 3
     this._lastValidZone = null
+
+    // ── GM Agent ─────────────────────────────────
+    this._gmAgent = new GMAgent({
+      apiKey: apiKey,
+      slug:   gameSlug,
+      onHook: (hook) => this._handleGMHook(hook),
+      onStatus: (msg) => this._onStatus(msg)
+    })
+    if (apiKey) this._gmAgent.activate()
   }
 
   // ─────────────────────────────────────────────
@@ -823,6 +833,9 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
 
     // 区域切换推进时间 +1 步
     this._tickTime(1)
+
+    // GM tick：区域切换是个好时机让 GM 观察并决定是否介入
+    this._tickGM(15, `进入区域 ${zoneMeta.name}`)
 
     // 触发自动存档
     this._triggerSave()
@@ -2671,9 +2684,98 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
     }
   }
 
+  // ─────────────────────────────────────────────
+  // GM Agent 集成
+  // ─────────────────────────────────────────────
+
+  /**
+   * 处理 GM Agent 注入的情节钩子
+   * 将钩子转化为游戏内可见的事件/对话
+   */
+  _handleGMHook(hook) {
+    if (!hook || !this._scene) return
+
+    const { type, content, headline, trigger } = hook
+
+    // 立即触发的钩子：在当前场景展示
+    if (trigger === 'immediate' || !trigger) {
+      switch (type) {
+        case 'rumor': {
+          // 作为环境文本显示
+          const text = content?.text || headline || '周围有些奇怪的动静……'
+          this._addEventLog(`📜 谣言: ${text}`)
+          this._scene?.events?.emit('gm_rumor', { text })
+          break
+        }
+        case 'encounter': {
+          // 创建一个临时 NPC 相遇事件
+          const npc = {
+            id:   `gm_npc_${Date.now()}`,
+            name: content?.characterName || '神秘人物',
+            desc: content?.desc || '',
+            dialog: [content?.dialogOpener || '……'],
+            isGMInjected: true
+          }
+          this._addEventLog(`🎭 GM: 遭遇了 ${npc.name}`)
+          this._scene?.events?.emit('gm_encounter', { npc })
+          break
+        }
+        case 'revelation': {
+          // 重大真相：弹出提示并写入事件日志
+          const fact = content?.fact || headline
+          this._addEventLog(`💡 揭示: ${fact}`)
+          this._scene?.events?.emit('gm_revelation', { subject: content?.subject, fact, emotion: content?.emotion })
+          break
+        }
+        case 'opportunity': {
+          const desc = content?.desc || headline
+          this._addEventLog(`✨ 机遇: ${desc}`)
+          this._scene?.events?.emit('gm_opportunity', { itemName: content?.itemName, desc, location: content?.location })
+          break
+        }
+        case 'threat': {
+          const urgency = content?.urgency || headline
+          this._addEventLog(`⚠️ 威胁: ${urgency}`)
+          this._scene?.events?.emit('gm_threat', { enemyName: content?.enemyName, urgency, countdown: content?.countdown })
+          break
+        }
+        case 'complication': {
+          const twist = content?.twist || headline
+          this._addEventLog(`🌀 转折: ${twist}`)
+          this._scene?.events?.emit('gm_complication', { questId: content?.questId, twist, consequence: content?.consequence })
+          break
+        }
+      }
+    }
+    // 非立即类型（next_npc / next_zone / next_battle）存入待触发队列
+    else {
+      if (!this._pendingGMHooks) this._pendingGMHooks = []
+      this._pendingGMHooks.push(hook)
+    }
+  }
+
+  /**
+   * 在玩家每次关键行动后调用 GM tick（触发 GM 决策检查）
+   */
+  _tickGM(scoreAdd = 10, reason = '') {
+    if (!this._gmAgent) return
+    this._gmAgent.addTriggerScore(scoreAdd, reason)
+    // 异步 tick，不阻塞主线程
+    this._gmAgent.tick({
+      worldConfig:      this._worldConfig,
+      playerState:      this._playerState,
+      eventLog:         this._eventLog,
+      currentZoneId:    this._currentZoneId,
+      worldState:       this._worldState,
+      narrativeContext: this._getNarrativeContext(),
+      timeContext:      this._getTimeContext(),
+    }).catch(e => console.warn('[GMAgent] tick 失败:', e.message))
+  }
+
   destroy() {
     clearTimeout(this._saveTimer)
     clearTimeout(this._retryTimer)
+    this._gmAgent?.deactivate()
     if (this._phaserGame) {
       this._phaserGame.destroy(true)
       this._phaserGame = null
