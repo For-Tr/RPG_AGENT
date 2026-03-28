@@ -3,11 +3,19 @@
  * AI Game Master Agent —— 持续感知玩家状态，主动抛出情节钩子
  *
  * 工作流程：
- *   1. WorldController / GameController 在关键时刻调用 GMAgent.tick()
- *   2. GMAgent 分析当前上下文，判断是否需要注入钩子
- *   3. 如果判断需要，向 LLM 请求生成一个情节"钩子"（hook）
- *   4. 将 hook 放入 NarrativeStateMachine 的 GM 队列
- *   5. 玩家下次行动时，状态机会优先处理 GM 钩子
+ *   1. WorldController 在关键时刻（区域切换、战斗结束、NPC对话结束）调用 GMAgent.tick()
+ *   2. GMAgent 分析当前上下文（含 NSM 叙事状态），判断是否需要注入钩子
+ *   3. 如果判断需要，向 LLM（/api/world/gm-tick）请求生成一个情节"钩子"（hook）
+ *   4. hook 通过 onHook 回调 → WorldController._handleGMHook() 处理
+ *   5. WorldController 同时将 hook 注入 NarrativeStateMachine（injectGMHook）
+ *   6. 玩家下次 dispatch 时，状态机会优先处理 GM 钩子队列
+ *
+ * NSM 集成说明：
+ *   - GMAgent 本身不直接持有 NarrativeStateMachine 实例
+ *   - 而是通过 WorldController 作为中介：
+ *     · WorldController._tickGM() 向 tick() 传入 nsmContext（NSM 状态摘要）
+ *     · WorldController._handleGMHook() 在处理 hook 后调用 nsm.injectGMHook()
+ *   - 这样保持了 GMAgent 与 NSM 的解耦，GMAgent 只需关心 LLM 通信
  *
  * 钩子类型 (HookType)：
  *   rumor        - NPC 之间传播的谣言 / 八卦（低强度）
@@ -82,6 +90,7 @@ export class GMAgent {
    * @param {object} context.worldState       世界状态
    * @param {string} context.narrativeContext 叙事上下文
    * @param {string} context.timeContext      时间上下文
+   * @param {object} [context.nsmContext]     NarrativeStateMachine 状态摘要（由 WorldController 注入）
    */
   async tick(context) {
     if (!this._active)   return
@@ -132,6 +141,8 @@ export class GMAgent {
         },
         narrativeContext: context.narrativeContext || '',
         timeContext:      context.timeContext      || '',
+        // NSM 叙事状态摘要（如有），提供给 GM 更精准的决策依据
+        nsmContext:       context.nsmContext || null,
         recentHookTypes,  // 避免 GM 重复注入相同类型
       })
     })

@@ -19,6 +19,7 @@
 import { createWorldScene } from './scenes/WorldScene.js'
 import { GameLauncher } from './GameLauncher.js'
 import { GMAgent } from '../ai/GMAgent.js'
+import { NarrativeStateMachine, NarrativeState, buildNSMFromWorldConfig } from '../engine/NarrativeStateMachine.js'
 
 const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
 
@@ -121,6 +122,24 @@ export class WorldController {
       onStatus: (msg) => this._onStatus(msg)
     })
     if (apiKey) this._gmAgent.activate()
+
+    // ── 叙事状态机（NarrativeStateMachine）─────────
+    // 基于 worldConfig 的区域结构构建 NSM，跟踪区域/战斗/GM钩子的状态转移
+    this._nsm = buildNSMFromWorldConfig(worldConfig)
+    this._nsm.onTransition = (from, to, event) => {
+      console.debug(`[NSM] ${from?.id || '?'} →[${event.type}]→ ${to.id} (${to.type})`)
+    }
+    this._nsm.onGMHook = (hook) => {
+      // NSM 的 GM 队列触发时，同步到 WorldController 的 GM 处理器
+      this._handleGMHook(hook)
+    }
+    // 恢复存档中的 NSM 状态
+    if (initialSave?.nsmState) {
+      this._nsm.restore(initialSave.nsmState)
+    } else if (worldConfig.startZone) {
+      // 新游戏：跳转到起始区域状态
+      this._nsm.jumpTo(worldConfig.startZone)
+    }
   }
 
   // ─────────────────────────────────────────────
@@ -833,6 +852,9 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
 
     // 区域切换推进时间 +1 步
     this._tickTime(1)
+
+    // NSM：派发区域进入事件，驱动状态机转移
+    this._nsm?.dispatch({ type: 'zone_enter', payload: { zoneId: targetZoneId, zoneName: zoneMeta.name } })
 
     // GM tick：区域切换是个好时机让 GM 观察并决定是否介入
     this._tickGM(15, `进入区域 ${zoneMeta.name}`)
@@ -1700,6 +1722,11 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       if (eventData.dialogHistory && eventData.dialogHistory.length > 0) {
         this._recordNpcMemoryFromDialog(npc, eventData.dialogHistory)
       }
+      // NSM：派发 NPC 对话结束事件
+      this._nsm?.dispatch({
+        type: 'npc_done',
+        payload: { npcId: npc.id, npcName: npc.name, zoneId: this._currentZoneId }
+      })
       return
     }
 
@@ -1990,6 +2017,17 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       this._playerState.hp = Math.max(1, data.playerHp)
       summary.hpAfter = this._playerState.hp
     }
+
+    // NSM：派发战斗结果事件，驱动状态机转移
+    this._nsm?.dispatch({
+      type: 'battle_result',
+      payload: {
+        outcome,
+        enemyName: summary.enemyName,
+        levelUp:   summary.levelUp,
+        zoneId:    this._currentZoneId
+      }
+    })
 
     this._triggerSave()
     return summary
@@ -2747,8 +2785,14 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
         }
       }
     }
+    // NSM：将 GM 钩子注入状态机队列（下次 dispatch 时优先处理）
+    this._nsm?.injectGMHook({
+      ...hook,
+      priority: hook.priority || 3
+    })
+
     // 非立即类型（next_npc / next_zone / next_battle）存入待触发队列
-    else {
+    if (trigger !== 'immediate' && trigger) {
       if (!this._pendingGMHooks) this._pendingGMHooks = []
       this._pendingGMHooks.push(hook)
     }
@@ -2756,6 +2800,7 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
 
   /**
    * 在玩家每次关键行动后调用 GM tick（触发 GM 决策检查）
+   * 同时将 NSM 上下文传递给 GM Agent 以提供更精确的决策依据
    */
   _tickGM(scoreAdd = 10, reason = '') {
     if (!this._gmAgent) return
@@ -2769,6 +2814,8 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       worldState:       this._worldState,
       narrativeContext: this._getNarrativeContext(),
       timeContext:      this._getTimeContext(),
+      // 传入 NSM 上下文，让 GM 知晓当前叙事状态
+      nsmContext:       this._nsm?.getContextForGM() || null,
     }).catch(e => console.warn('[GMAgent] tick 失败:', e.message))
   }
 
@@ -2787,11 +2834,13 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
   // 获取当前存档快照（供外部读取）
   getSaveSnapshot() {
     return {
-    playerState: this._playerState,
-    worldState:  this._worldState,
-    eventLog:    this._eventLog,
-    currentZone: this._currentZoneId,
-    worldTime:   this._worldTime,
-  }
+      playerState: this._playerState,
+      worldState:  this._worldState,
+      eventLog:    this._eventLog,
+      currentZone: this._currentZoneId,
+      worldTime:   this._worldTime,
+      // NSM 状态持久化（含历史、变量）
+      nsmState:    this._nsm?.serialize() || null,
+    }
   }
 }
