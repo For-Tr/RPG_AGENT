@@ -20,6 +20,7 @@ import { createWorldScene } from './scenes/WorldScene.js'
 import { GameLauncher } from './GameLauncher.js'
 import { GMAgent } from '../ai/GMAgent.js'
 import { NarrativeStateMachine, NarrativeState, buildNSMFromWorldConfig } from '../engine/NarrativeStateMachine.js'
+import { getMultiplayerClient } from '../multiplayer/MultiplayerClient.js'
 
 const API_BASE = import.meta.env.VITE_BASE?.replace(/\/$/, '') || ''
 
@@ -42,7 +43,8 @@ export class WorldController {
     apiKey, token,
     onStatusChange = () => {},
     onReturnToLobby = () => {},
-    zoneCaches = {}
+    zoneCaches = {},
+    multiplayerClient = null   // 可选：传入已连接的 MultiplayerClient 实例
   }) {
     // 保存传入的大纲（如已从 world/load 返回）
     this._narrativeFromLoad = narrative || null
@@ -51,6 +53,15 @@ export class WorldController {
     this._worldConfig   = worldConfig
     this._apiKey        = apiKey
     this._token         = token
+
+    // ── 多人联机 ─────────────────────────────────
+    // 如果传入了 multiplayerClient 则接入多人广播，否则单机模式
+    this._mp = multiplayerClient || null
+    // 旁观者模式时：接收到 game_event 后调用此处理器更新本地 UI
+    if (this._mp) {
+      this._mp._callbacks.onGameEvent = (msg) => this._handleMultiplayerEvent(msg)
+      this._mp._callbacks.onCoResult  = (msg) => this._handleCoResult(msg)
+    }
     this._onStatus      = onStatusChange
     this._onReturnLobby = onReturnToLobby
 
@@ -855,6 +866,12 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
 
     // NSM：派发区域进入事件，驱动状态机转移
     this._nsm?.dispatch({ type: 'zone_enter', payload: { zoneId: targetZoneId, zoneName: zoneMeta.name } })
+
+    // 多人模式：房主广播区域切换事件给旁观者/共创者
+    this._mpBroadcast({
+      type:    'zone_change',
+      payload: { zoneId: targetZoneId, zoneName: zoneMeta.name }
+    })
 
     // GM tick：区域切换是个好时机让 GM 观察并决定是否介入
     this._tickGM(15, `进入区域 ${zoneMeta.name}`)
@@ -1727,6 +1744,11 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
         type: 'npc_done',
         payload: { npcId: npc.id, npcName: npc.name, zoneId: this._currentZoneId }
       })
+      // 多人模式：广播 NPC 对话结束
+      this._mpBroadcast({
+        type:    'npc_dialog_done',
+        payload: { npcId: npc.id, npcName: npc.name }
+      })
       return
     }
 
@@ -2029,6 +2051,12 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       }
     })
 
+    // 多人模式：广播战斗结果
+    this._mpBroadcast({
+      type:    'battle_result',
+      payload: { outcome, enemyName: summary.enemyName, levelUp: summary.levelUp, hpAfter: summary.hpAfter }
+    })
+
     this._triggerSave()
     return summary
   }
@@ -2309,6 +2337,9 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
     } catch (e) {
       console.warn('[WorldController] 存档失败:', e.message)
     }
+
+    // 多人模式：存档时同步广播快照（让新加入的旁观者能及时同步状态）
+    this._mpBroadcastSnapshot()
   }
 
   // ─────────────────────────────────────────────
@@ -2791,6 +2822,12 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       priority: hook.priority || 3
     })
 
+    // 多人模式：广播 GM 钩子（旁观者可看到相同的 GM 事件）
+    this._mpBroadcast({
+      type:    'gm_hook',
+      payload: { hookType: type, headline: headline || '', trigger: trigger || 'immediate' }
+    })
+
     // 非立即类型（next_npc / next_zone / next_battle）存入待触发队列
     if (trigger !== 'immediate' && trigger) {
       if (!this._pendingGMHooks) this._pendingGMHooks = []
@@ -2817,6 +2854,114 @@ ${pendingMainQuests || '（继续探索）'}`.trim()
       // 传入 NSM 上下文，让 GM 知晓当前叙事状态
       nsmContext:       this._nsm?.getContextForGM() || null,
     }).catch(e => console.warn('[GMAgent] tick 失败:', e.message))
+  }
+
+  // ──────────────────────────────────────────────────────
+  // 多人联机辅助方法
+  // ──────────────────────────────────────────────────────
+
+  /**
+   * 房主：向所有成员广播游戏事件
+   * 旁观者模式：非 host 不广播
+   * @param {object} event  { type, payload }
+   */
+  _mpBroadcast(event) {
+    if (!this._mp || !this._mp.isHost) return
+    this._mp.broadcastGameEvent(event)
+  }
+
+  /**
+   * 广播当前游戏状态快照（供新加入旁观者同步）
+   * 在存档触发时一并推送
+   */
+  _mpBroadcastSnapshot() {
+    if (!this._mp || !this._mp.isHost) return
+    const snapshot = {
+      currentZone:  this._currentZoneId,
+      playerState: {
+        name:  this._playerState.name,
+        level: this._playerState.level,
+        hp:    this._playerState.hp,
+        maxHp: this._playerState.maxHp,
+      },
+      worldTime:    this._worldTime,
+      eventLog:     this._eventLog.slice(-10)  // 最近10条日志
+    }
+    this._mp.broadcastSnapshot(snapshot)
+  }
+
+  /**
+   * 旁观者/共创者：接收来自房主的游戏事件
+   * 根据事件类型更新本地 UI（日志、状态栏等），不执行实际游戏逻辑
+   * @param {object} msg  { event, from, ts }
+   */
+  _handleMultiplayerEvent(msg) {
+    const { event, from } = msg
+    if (!event) return
+
+    const label = `[${from || '房主'}]`
+
+    switch (event.type) {
+      case 'state_snapshot':
+        // 同步快照（新加入时恢复状态）
+        if (event.payload) {
+          const s = event.payload
+          this._addEventLog(`📡 同步游戏状态（${s.currentZone}）`)
+          // 更新本地只读的玩家状态显示（不影响游戏逻辑）
+          this._scene?.events?.emit('mp_snapshot', s)
+        }
+        break
+
+      case 'zone_change':
+        this._addEventLog(`🗺 ${label} 进入了「${event.payload?.zoneName || event.payload?.zoneId}」`)
+        this._scene?.events?.emit('mp_zone_change', event.payload)
+        break
+
+      case 'battle_result':
+        this._addEventLog(
+          event.payload?.outcome === 'win'
+            ? `⚔️ ${label} 击败了 ${event.payload?.enemyName}`
+            : `💀 ${label} 在战斗中落败`
+        )
+        this._scene?.events?.emit('mp_battle_result', event.payload)
+        break
+
+      case 'npc_dialog_done':
+        this._addEventLog(`💬 ${label} 与 ${event.payload?.npcName} 的对话结束`)
+        break
+
+      case 'gm_hook':
+        this._addEventLog(`🎭 ${event.payload?.headline || 'GM 事件'}`)
+        break
+
+      default:
+        // 未知事件类型，透传给场景
+        this._scene?.events?.emit('mp_game_event', event)
+        break
+    }
+  }
+
+  /**
+   * 共创模式：接收到投票结算结果
+   * @param {object} msg  { result }
+   */
+  _handleCoResult(msg) {
+    const { result } = msg
+    if (!result) return
+
+    // 在游戏内展示共创结果
+    const note = result.note || ''
+    this._addEventLog(`🎲 共创结果：${note}`)
+
+    // 如果是当前玩家的选择被选中，继续正常流程
+    if (this._mp?.isHost) {
+      const chosenChoice = result.choice
+      if (chosenChoice) {
+        console.log('[Multiplayer] 共创结果选择:', chosenChoice)
+        // 由外层 UI 监听 co_result 事件并触发实际选择
+        this._scene?.events?.emit('co_result', result)
+      }
+    }
   }
 
   destroy() {

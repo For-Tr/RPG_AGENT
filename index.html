@@ -61,6 +61,7 @@
       <div class="mode-tabs" id="mode-tabs">
         <button class="mode-tab active" id="tab-vn" data-mode="vn">📖 视觉小说</button>
         <button class="mode-tab" id="tab-world" data-mode="world">🌍 开放世界</button>
+        <button class="mode-tab" id="tab-multiplayer" data-mode="multiplayer">🎮 多人联机</button>
         <button class="mode-tab" id="tab-market" data-mode="market">🛒 内容市场</button>
         <button class="mode-tab" id="tab-editor" data-mode="editor">✏️ 脚本编辑器</button>
       </div>
@@ -128,6 +129,113 @@
             </div>
             <div id="world-create-status" class="generate-status hidden"></div>
           </div>
+        </div>
+      </div>
+
+      <!-- ── 多人联机面板 ───────────────────────
+           支持两种模式：
+           · 旁观者模式（spectator）：房主游玩，其他人实时观看
+           · 共同创作模式（co-author）：两人共同影响剧情走向
+      ──────────────────────────────────────────── -->
+      <div id="panel-multiplayer" class="mode-panel hidden">
+        <div class="library-section">
+          <div class="library-header">
+            <span class="library-title">🎮 多人联机</span>
+            <span id="mp-status-badge" class="mp-status-badge">未连接</span>
+          </div>
+
+          <!-- 连接状态卡片 -->
+          <div id="mp-connect-card" class="mp-card">
+            <p class="mp-card-desc">与朋友一起游玩！分享房间码，让他们加入你的冒险世界，实时观看或共同决策。</p>
+            <div class="mp-modes">
+              <div class="mp-mode-item">
+                <div class="mp-mode-icon">👁</div>
+                <div class="mp-mode-name">旁观者模式</div>
+                <div class="mp-mode-desc">朋友实时围观你的冒险，发弹幕互动</div>
+              </div>
+              <div class="mp-mode-item">
+                <div class="mp-mode-icon">✍️</div>
+                <div class="mp-mode-name">共同创作</div>
+                <div class="mp-mode-desc">两人共同投票决定剧情走向</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 创建/加入 操作区 -->
+          <div class="mp-actions" id="mp-actions">
+            <!-- 创建房间 -->
+            <div class="mp-action-block">
+              <div class="mp-action-title">🏠 创建房间</div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label>联机模式</label>
+                <select id="mp-create-mode" class="mp-select">
+                  <option value="spectator">👁 旁观者模式</option>
+                  <option value="co-author">✍️ 共同创作模式</option>
+                </select>
+              </div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label>游戏类型</label>
+                <select id="mp-create-gametype" class="mp-select">
+                  <option value="open-world">🌍 开放世界</option>
+                  <option value="visual-novel">📖 视觉小说</option>
+                </select>
+              </div>
+              <button id="btn-mp-create" class="btn btn-primary" style="width:100%">🎮 创建房间</button>
+            </div>
+
+            <div class="mp-divider"><span>或</span></div>
+
+            <!-- 加入房间 -->
+            <div class="mp-action-block">
+              <div class="mp-action-title">🚪 加入房间</div>
+              <div class="form-group" style="margin-bottom:8px">
+                <label>房间码（6位）</label>
+                <input id="mp-room-code-input" type="text" class="mp-code-input"
+                  placeholder="例如 ABC123" maxlength="6"
+                  style="text-transform:uppercase;letter-spacing:0.2em;font-size:18px;text-align:center" />
+              </div>
+              <button id="btn-mp-join" class="btn btn-world" style="width:100%">🚪 加入房间</button>
+            </div>
+          </div>
+
+          <!-- 房间信息（创建/加入成功后显示） -->
+          <div id="mp-room-panel" class="mp-room-panel hidden">
+            <div class="mp-room-header">
+              <div class="mp-room-info">
+                <span class="mp-room-label">房间码</span>
+                <span id="mp-room-code-display" class="mp-room-code"></span>
+                <button id="btn-mp-copy-code" class="btn-text" title="复制房间码">📋 复制</button>
+              </div>
+              <div class="mp-room-meta">
+                <span id="mp-room-mode-display" class="mp-room-tag"></span>
+                <span id="mp-room-role-display" class="mp-room-role"></span>
+              </div>
+            </div>
+
+            <!-- 成员列表 -->
+            <div class="mp-members-section">
+              <div class="mp-section-label">在线成员</div>
+              <div id="mp-members-list" class="mp-members-list"></div>
+            </div>
+
+            <!-- 弹幕输入（所有人可发） -->
+            <div class="mp-chat-section">
+              <div class="mp-section-label">弹幕 / 发言</div>
+              <div id="mp-chat-log" class="mp-chat-log"></div>
+              <div class="mp-chat-input-row">
+                <input id="mp-chat-input" type="text" placeholder="发送弹幕…（最多100字）" maxlength="100"
+                  class="mp-chat-input" />
+                <button id="btn-mp-send-chat" class="btn-mp-send">发送</button>
+              </div>
+            </div>
+
+            <!-- 离开房间 -->
+            <button id="btn-mp-leave" class="btn" style="width:100%;margin-top:12px;color:#f77;border-color:#f7774440">
+              🚪 离开房间
+            </button>
+          </div>
+
+          <div id="mp-error-msg" class="mp-error hidden"></div>
         </div>
       </div>
 
@@ -317,6 +425,19 @@
         font-family: var(--font-ui, sans-serif);
         min-width: 120px; text-align: right;
       "></span>
+
+      <!-- 多人联机：房间码气泡（游戏中显示当前联机状态） -->
+      <div id="mp-ingame-badge" style="display:none;align-items:center;gap:6px;">
+        <span style="font-size:10px;color:rgba(100,200,100,0.7);">●</span>
+        <span id="mp-ingame-roomcode" style="font-size:12px;color:rgba(180,220,180,0.9);letter-spacing:0.08em;"></span>
+        <span id="mp-ingame-role" style="font-size:10px;color:rgba(140,180,140,0.6);"></span>
+        <!-- 共创模式：弹幕悬浮按钮 -->
+        <button id="btn-mp-ingame-chat" style="
+          background:none;border:1px solid rgba(100,200,100,0.25);
+          color:rgba(180,220,180,0.8);padding:2px 8px;border-radius:4px;
+          font-size:11px;cursor:pointer;font-family:inherit;
+        " title="发送弹幕">💬</button>
+      </div>
     </div>
 
     <!-- 叙事 HUD（在顶栏下方显示当前幕次和主线目标） -->

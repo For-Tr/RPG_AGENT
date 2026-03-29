@@ -765,21 +765,25 @@ function truncate(str, maxLen) {
 }
 
 // ─────────────────────────────────────────────────────────
-// 模式 Tab 切换（视觉小说 ↔ 开放世界）
+// 模式 Tab 切换（视觉小说 ↔ 开放世界 ↔ 多人联机 ↔ 市场 ↔ 编辑器）
 // ─────────────────────────────────────────────────────────
+
+const panelMultiplayer = document.getElementById('panel-multiplayer')
+const tabMultiplayer   = document.getElementById('tab-multiplayer')
 
 let _currentMode = 'vn'
 
-tabVn?.addEventListener('click',     () => switchMode('vn'))
-tabWorld?.addEventListener('click',  () => switchMode('world'))
-tabMarket?.addEventListener('click', () => switchMode('market'))
-tabEditor?.addEventListener('click', () => switchMode('editor'))
+tabVn?.addEventListener('click',          () => switchMode('vn'))
+tabWorld?.addEventListener('click',       () => switchMode('world'))
+tabMultiplayer?.addEventListener('click', () => switchMode('multiplayer'))
+tabMarket?.addEventListener('click',      () => switchMode('market'))
+tabEditor?.addEventListener('click',      () => switchMode('editor'))
 
 function switchMode(mode) {
   _currentMode = mode
 
-  const allPanels = [panelVn, panelWorld, panelMarket, panelEditor]
-  const allTabs   = [tabVn, tabWorld, tabMarket, tabEditor]
+  const allPanels = [panelVn, panelWorld, panelMultiplayer, panelMarket, panelEditor]
+  const allTabs   = [tabVn, tabWorld, tabMultiplayer, tabMarket, tabEditor]
 
   allPanels.forEach(p => p?.classList.add('hidden'))
   allTabs.forEach(t => t?.classList.remove('active'))
@@ -791,6 +795,10 @@ function switchMode(mode) {
     panelWorld?.classList.remove('hidden')
     tabWorld?.classList.add('active')
     loadWorldList()
+  } else if (mode === 'multiplayer') {
+    panelMultiplayer?.classList.remove('hidden')
+    tabMultiplayer?.classList.add('active')
+    initMultiplayerPanel()
   } else if (mode === 'market') {
     panelMarket?.classList.remove('hidden')
     tabMarket?.classList.add('active')
@@ -801,6 +809,276 @@ function switchMode(mode) {
     initEditorIfNeeded()
     populateEditorStorySelect()
   }
+}
+
+// ─────────────────────────────────────────────────────────
+// 多人联机面板
+// ─────────────────────────────────────────────────────────
+
+/** @type {import('./multiplayer/MultiplayerClient.js').MultiplayerClient|null} */
+let _mpClient       = null
+let _mpInitialized  = false
+
+// DOM 引用（多人面板）
+const mpStatusBadge     = document.getElementById('mp-status-badge')
+const mpActionsEl       = document.getElementById('mp-actions')
+const mpRoomPanel       = document.getElementById('mp-room-panel')
+const mpRoomCodeDisplay = document.getElementById('mp-room-code-display')
+const mpRoomModeDisplay = document.getElementById('mp-room-mode-display')
+const mpRoomRoleDisplay = document.getElementById('mp-room-role-display')
+const mpMembersList     = document.getElementById('mp-members-list')
+const mpChatLog         = document.getElementById('mp-chat-log')
+const mpChatInput       = document.getElementById('mp-chat-input')
+const mpErrorMsg        = document.getElementById('mp-error-msg')
+const btnMpCreate       = document.getElementById('btn-mp-create')
+const btnMpJoin         = document.getElementById('btn-mp-join')
+const btnMpCopyCode     = document.getElementById('btn-mp-copy-code')
+const btnMpSendChat     = document.getElementById('btn-mp-send-chat')
+const btnMpLeave        = document.getElementById('btn-mp-leave')
+const mpCreateMode      = document.getElementById('mp-create-mode')
+const mpCreateGametype  = document.getElementById('mp-create-gametype')
+const mpRoomCodeInput   = document.getElementById('mp-room-code-input')
+
+/**
+ * 初始化多人联机面板（懒加载：第一次切到联机 Tab 时触发）
+ */
+async function initMultiplayerPanel() {
+  if (_mpInitialized) return
+  _mpInitialized = true
+
+  // 绑定按钮事件
+  btnMpCreate?.addEventListener('click', handleMpCreate)
+  btnMpJoin?.addEventListener('click',   handleMpJoin)
+  btnMpLeave?.addEventListener('click',  handleMpLeave)
+
+  btnMpCopyCode?.addEventListener('click', () => {
+    const code = mpRoomCodeDisplay?.textContent?.trim()
+    if (!code) return
+    navigator.clipboard.writeText(code)
+      .then(() => showToast('房间码已复制 ✓'))
+      .catch(() => showToast('复制失败，请手动复制'))
+  })
+
+  btnMpSendChat?.addEventListener('click', handleMpSendChat)
+  mpChatInput?.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleMpSendChat() }
+  })
+
+  // 房间码输入框：自动大写
+  mpRoomCodeInput?.addEventListener('input', e => {
+    e.target.value = e.target.value.toUpperCase()
+  })
+
+  setMpStatus('offline')
+}
+
+/** 设置顶部连接状态徽章 */
+function setMpStatus(status) {
+  if (!mpStatusBadge) return
+  const map = {
+    offline:     { text: '未连接',  cls: 'mp-status-offline'  },
+    connecting:  { text: '连接中…', cls: 'mp-status-connecting' },
+    connected:   { text: '已连接',  cls: 'mp-status-connected' },
+    inRoom:      { text: '房间中',  cls: 'mp-status-in-room'   },
+  }
+  const s = map[status] || map.offline
+  mpStatusBadge.textContent = s.text
+  mpStatusBadge.className   = `mp-status-badge ${s.cls}`
+}
+
+/** 显示/隐藏多人错误信息 */
+function showMpError(msg) {
+  if (!mpErrorMsg) return
+  if (!msg) { mpErrorMsg.classList.add('hidden'); return }
+  mpErrorMsg.textContent = msg
+  mpErrorMsg.classList.remove('hidden')
+  setTimeout(() => mpErrorMsg.classList.add('hidden'), 5000)
+}
+
+/** 进入/退出「房间中」UI 状态 */
+function enterRoomUI(roomCode, mode, role) {
+  mpActionsEl?.classList.add('hidden')
+  mpRoomPanel?.classList.remove('hidden')
+
+  if (mpRoomCodeDisplay) mpRoomCodeDisplay.textContent = roomCode
+
+  const modeLabels = { 'spectator': '👁 旁观者', 'co-author': '✍️ 共同创作' }
+  const roleLabels = { 'host': '🏠 房主', 'spectator': '👁 旁观者', 'co-author': '✍️ 创作者' }
+  if (mpRoomModeDisplay) mpRoomModeDisplay.textContent = modeLabels[mode] || mode
+  if (mpRoomRoleDisplay) mpRoomRoleDisplay.textContent = roleLabels[role] || role
+
+  setMpStatus('inRoom')
+}
+
+function exitRoomUI() {
+  mpActionsEl?.classList.remove('hidden')
+  mpRoomPanel?.classList.add('hidden')
+  if (mpMembersList) mpMembersList.innerHTML = ''
+  if (mpChatLog)     mpChatLog.innerHTML     = ''
+  setMpStatus('connected')
+}
+
+/** 渲染成员列表 */
+function renderMpMembers(members = []) {
+  if (!mpMembersList) return
+  if (!members.length) {
+    mpMembersList.innerHTML = '<div class="mp-member-empty">暂无其他成员</div>'
+    return
+  }
+  mpMembersList.innerHTML = ''
+  for (const m of members) {
+    const el = document.createElement('div')
+    el.className = 'mp-member-item'
+    const roleIcon = m.role === 'host' ? '🏠' : (m.role === 'co-author' ? '✍️' : '👁')
+    el.innerHTML = `
+      <span class="mp-member-icon">${roleIcon}</span>
+      <span class="mp-member-name">${escapeHtml(m.username || m.connId || '匿名')}</span>
+      <span class="mp-member-role">${escapeHtml(m.role || '')}</span>
+    `
+    mpMembersList.appendChild(el)
+  }
+}
+
+/** 追加弹幕消息 */
+function appendMpChat(username, text, isSystem = false) {
+  if (!mpChatLog) return
+  const el = document.createElement('div')
+  el.className = isSystem ? 'mp-chat-msg mp-chat-system' : 'mp-chat-msg'
+  const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })
+  if (isSystem) {
+    el.innerHTML = `<span class="mp-chat-system-text">${escapeHtml(text)}</span>`
+  } else {
+    el.innerHTML = `
+      <span class="mp-chat-time">${time}</span>
+      <span class="mp-chat-user">${escapeHtml(username || '匿名')}</span>
+      <span class="mp-chat-text">${escapeHtml(text)}</span>
+    `
+  }
+  mpChatLog.appendChild(el)
+  mpChatLog.scrollTop = mpChatLog.scrollHeight
+}
+
+/** 确保 MultiplayerClient 已连接，返回 client 实例 */
+async function ensureMpConnected() {
+  if (_mpClient?.isConnected) return _mpClient
+
+  const { getMultiplayerClient } = await import('./multiplayer/MultiplayerClient.js')
+
+  _mpClient = getMultiplayerClient({
+    onConnected:    ()    => { setMpStatus('connected'); appendMpChat('', '✅ 已连接到多人服务器', true) },
+    onDisconnected: ()    => { setMpStatus('connecting'); appendMpChat('', '⚠️ 与服务器断开连接，正在重连…', true) },
+    onRoomJoined:   (msg) => {
+      enterRoomUI(msg.roomCode, msg.mode, msg.role)
+      appendMpChat('', `✅ ${msg.role === 'host' ? '房间创建成功' : '成功加入房间'} ${msg.roomCode}`, true)
+      if (msg.members) renderMpMembers(msg.members)
+    },
+    onRoomState:    (msg) => {
+      if (msg.members) renderMpMembers(msg.members)
+      const joined = msg.joined ? `👋 ${msg.joined} 加入了房间` : null
+      const left   = msg.left   ? `🚪 ${msg.left} 离开了房间`   : null
+      if (joined) appendMpChat('', joined, true)
+      if (left)   appendMpChat('', left, true)
+    },
+    onGameEvent:    (msg) => {
+      // 旁观者：接收房主广播的游戏事件，更新本地只读展示
+      const ev = msg.event || msg
+      if (ev?.type === 'zone_change') {
+        appendMpChat('', `🗺 玩家进入了区域：${ev.payload?.zoneName || ev.payload?.zoneId || '未知'}`, true)
+      } else if (ev?.type === 'battle_result') {
+        const r = ev.payload?.result
+        appendMpChat('', r === 'win' ? '⚔️ 玩家赢得了战斗！' : '💀 玩家战败了…', true)
+      } else if (ev?.type === 'npc_dialog') {
+        appendMpChat('', `💬 ${ev.payload?.npcName || 'NPC'} 说了话`, true)
+      }
+    },
+    onCoChoice:     (msg) => {
+      appendMpChat('', `✍️ ${msg.username || '对方'} 投票了选项 ${(msg.choiceIndex ?? 0) + 1}`, true)
+    },
+    onCoResult:     (msg) => {
+      appendMpChat('', `📊 共创结算：选项 ${(msg.winIndex ?? 0) + 1} 胜出`, true)
+      // 如果当前有运行中的 WorldController，通知它执行共创结果
+      if (_worldController?._handleCoResult) {
+        _worldController._handleCoResult(msg)
+      }
+    },
+    onChat:         (msg) => {
+      appendMpChat(msg.username || '匿名', msg.text || '')
+    },
+    onHostTransfer: (msg) => {
+      appendMpChat('', `🏠 你现在是房主了`, true)
+      showToast('🏠 你已成为新房主')
+    },
+    onError:        (msg) => {
+      showMpError(msg.msg || '连接出错')
+    }
+  })
+
+  setMpStatus('connecting')
+  await _mpClient.connect()
+  return _mpClient
+}
+
+/** 创建房间 */
+async function handleMpCreate() {
+  if (btnMpCreate) btnMpCreate.disabled = true
+  showMpError('')
+
+  try {
+    const client   = await ensureMpConnected()
+    const mode     = mpCreateMode?.value     || 'spectator'
+    const gameType = mpCreateGametype?.value || 'open-world'
+
+    // 获取当前游玩中的 slug
+    const slug = _worldController?._slug || _currentSlug || ''
+
+    await client.createRoom({ mode, gameType, slug })
+
+    // 如果有活跃的 WorldController，挂载 mp 实例以便后续广播
+    if (_worldController && !_worldController._mp) {
+      _worldController._mp = client
+    }
+  } catch (e) {
+    showMpError(`创建失败：${e.message}`)
+  } finally {
+    if (btnMpCreate) btnMpCreate.disabled = false
+  }
+}
+
+/** 加入房间 */
+async function handleMpJoin() {
+  const code = mpRoomCodeInput?.value.trim().toUpperCase()
+  if (!code || code.length < 4) { showMpError('请输入有效的房间码'); return }
+
+  if (btnMpJoin) btnMpJoin.disabled = true
+  showMpError('')
+
+  try {
+    const client = await ensureMpConnected()
+    await client.joinRoom(code)
+  } catch (e) {
+    showMpError(`加入失败：${e.message}`)
+  } finally {
+    if (btnMpJoin) btnMpJoin.disabled = false
+  }
+}
+
+/** 离开房间 */
+function handleMpLeave() {
+  if (!_mpClient) return
+  _mpClient.leaveRoom()
+  exitRoomUI()
+  showToast('已离开房间')
+  // 解除 WorldController 与 mp 的绑定
+  if (_worldController) _worldController._mp = null
+}
+
+/** 发送弹幕 */
+function handleMpSendChat() {
+  const text = mpChatInput?.value.trim()
+  if (!text || !_mpClient?.isConnected) return
+  _mpClient.sendChat(text)
+  appendMpChat(getUser()?.username || '我', text)
+  if (mpChatInput) mpChatInput.value = ''
 }
 
 // ─────────────────────────────────────────────────────────

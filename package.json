@@ -22,7 +22,8 @@
     "express": "^4.22.1",
     "inkjs": "^2.3.0",
     "jsonwebtoken": "^9.0.3",
-    "phaser": "^3.90.0"
+    "phaser": "^3.90.0",
+    "ws": "^8.20.0"
   },
   "devDependencies": {
     "js-yaml": "^4.1.0",

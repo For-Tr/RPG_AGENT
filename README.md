@@ -14,6 +14,7 @@
 - **开放世界模式** — AI 实时生成区域描述、NPC 对话、任务，探索的地方越来越多
 - **战斗系统** — 基于自研 BattleDSL，LLM 只输出约 100 tokens 的 JSON 配置，由前端 Runtime 渲染成 Phaser 3 小游戏（回合制/QTE/弹反/连击/生存五种机制）
 - **预加载** — 玩家进入区域后，后台静默预生成相邻区域和战斗缓存，尽量把"等 AI"的感知时间压到最低
+- **多人联机** — 支持旁观者模式和共创模式，好友可以实时观看你的游戏进度，或共同影响故事走向
 
 ## 技术栈
 
@@ -22,6 +23,7 @@
 | 前端 | Vite + 原生 JS，Phaser 3（游戏场景） |
 | 剧本 | inkjs（Ink 脚本运行时） |
 | 后端 | Express + better-sqlite3 |
+| 实时通信 | WebSocket（多人联机） |
 | AI | 智谱 GLM API（可以换成其他 OpenAI 兼容接口） |
 | 部署 | Docker |
 
@@ -41,6 +43,9 @@ src/
     BattleDSLRuntime.js # DSL → Phaser Scene 编译器
     WorldController.js  # 开放世界控制器（区域切换/战斗/NPC）
     GameLauncher.js     # Phaser 沙箱启动器
+  multiplayer/
+    RoomManager.js      # 服务端房间管理器（WebSocket）
+    MultiplayerClient.js # 前端 WebSocket 客户端
   db/
     database.js         # SQLite 数据层
   server.js             # Express API 服务器
@@ -123,6 +128,34 @@ LLM 只需要输出这样一段 JSON（约 80-120 tokens）：
 前端 `BattleDSLRuntime.js` 拿到这段 JSON，组合出完整的 Phaser 3 战斗场景。相比之前让 LLM 直接写 Phaser JS 代码（约 2700 tokens），token 消耗降低了大约 87%，而且不会出代码语法错误了。
 
 进入区域后会在后台静默预生成几个战斗 DSL 存入数据库，触发战斗时直接命中缓存，延迟 < 50ms。
+
+## 多人联机模式
+
+支持两种联机模式：
+
+### 旁观者模式（Spectator）
+- 房主正常游玩，其他玩家实时观看游戏进度
+- 观看者可以发送弹幕评论
+- 房主广播所有游戏事件（区域切换、战斗、对话等）
+- 新加入的观看者通过状态快照立即同步
+
+### 共创模式（Co-author）
+- 两位玩家共同影响故事走向
+- 遇到选择时，双方投票决定
+- 若达成共识，直接采用；若分歧，随机选一个
+- LLM 整合双方选择，生成更丰富的剧情分支
+
+### 使用方式
+1. 切换到"多人模式"标签页
+2. 选择模式（旁观者/共创）
+3. 创建房间并分享房间码给好友
+4. 好友输入房间码加入
+
+### 技术实现
+- 基于 WebSocket 的低延迟双向通信
+- 房主作为权威源，广播所有事件
+- 服务端 `RoomManager` 管理房间生命周期
+- 前端 `MultiplayerClient` 封装连接与消息处理
 
 ## 内置故事
 

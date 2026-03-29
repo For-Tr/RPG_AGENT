@@ -1577,6 +1577,37 @@ export default defineConfig({
           }
         })
 
+        // ══════════════════════════════════════════════════════════
+        // 多人联机 WebSocket 服务（开发服务器）
+        // 挂载在 /ws/multiplayer，由 RoomManager 处理
+        // ══════════════════════════════════════════════════════════
+
+        // 懒加载 RoomManager 并附加到 Vite 内部 HTTP server 上
+        ;(async () => {
+          try {
+            const { RoomManager } = await import('./src/multiplayer/RoomManager.js')
+            const roomManager = new RoomManager()
+
+            // httpServer 在 Vite 内部可通过 server.httpServer 访问
+            const httpServer = server.httpServer
+            if (!httpServer) {
+              console.warn('[dev/ws] 无法获取 httpServer，WebSocket 多人联机不可用')
+              return
+            }
+
+            httpServer.on('upgrade', (req, socket, head) => {
+              if (req.url === '/ws/multiplayer') {
+                roomManager.handleUpgrade(req, socket, head)
+              }
+              // 其余 upgrade 请求（如 Vite HMR）不拦截，保持默认行为
+            })
+
+            console.log('[dev/ws] 多人联机 WebSocket 服务已启动 → ws://localhost:5173/ws/multiplayer')
+          } catch (e) {
+            console.warn('[dev/ws] RoomManager 加载失败（多人联机不可用）:', e.message)
+          }
+        })()
+
       }
     }
   ],
